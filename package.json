@@ -1,0 +1,13 @@
+{
+  "name": "atelier",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "test": "node palette.test.js && node social.test.js && node mail.test.js && node cms.test.js"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

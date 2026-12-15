@@ -1,0 +1,26 @@
+name: 💡 Une idée
+description: Amélioration d'interface, nouvelle fonctionnalité, mise à jour
+labels: [idée]
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      options:
+        - Interface / ergonomie (UX/UI)
+        - Nouvelle fonctionnalité
+        - Amélioration d'une fonctionnalité existante
+    validations:
+      required: true
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Le besoin
+      description: Qu'est-ce qui te manque ou te gêne aujourd'hui ? Raconte la situation concrète.
+    validations:
+      required: true
+  - type: textarea
+    id: proposition
+    attributes:
+      label: Ta proposition
+      description: Comment tu l'imagines (un croquis ou une capture aide beaucoup).
