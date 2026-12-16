@@ -9,103 +9,138 @@
   </head>
 
   <body>
+    <!-- Filled from the user's briques (main.js): one group per brique, then "+ Ajouter" and the general settings. -->
     <nav>
       <strong>Atelier</strong>
-      <span class="nav-group">Image</span>
-      <button data-tab="palette" class="sub active">Palette</button>
-      <span class="nav-group">Vidéo</span>
-      <button data-tab="video" class="sub">Floutage</button>
-      <span class="nav-group">Pro</span>
-      <button data-tab="mail" class="sub">Mails</button>
-      <button data-tab="school-todo" class="sub">Todo</button>
-      <span class="nav-group">Réglages</span>
-      <button data-tab="settings" class="sub">Comptes</button>
+      <div id="nav-briques"></div>
+      <button type="button" id="nav-add" class="add">+ Ajouter</button>
+      <span class="spacer"></span>
+      <button type="button" id="nav-settings">⚙ Réglages</button>
     </nav>
 
-    <main id="tab-palette">
-      <h1>Extracteur de palette</h1>
-      <label>Couleurs max <input id="count" type="number" min="2" max="256" value="16" /></label>
-      <input id="file" type="file" accept="image/*" hidden />
+    <main id="view"></main>
 
-      <div id="drop">Glisse une image ici, colle-la (⌘V / Ctrl+V) ou clique</div>
+    <!-- One template per view; main.js clones the active one into #view. -->
+    <template id="tpl-welcome">
+      <div class="welcome">
+        <h1>Bienvenue dans Atelier</h1>
+        <p class="hint">Ajoute ta première brique avec « + Ajouter ». Chaque brique est un outil, avec ses propres réglages : tu peux en ajouter plusieurs du même type, par exemple une brique Mails + Todo par boîte mail.</p>
+      </div>
+    </template>
 
-      <div id="result" hidden>
-        <img id="preview" alt="Image source" />
-        <div id="swatches"></div>
+    <template id="tpl-catalogue">
+      <h1>Ajouter une brique</h1>
+      <p class="hint">Choisis un outil. Il apparaîtra dans le menu, et ses réglages s'ouvrent juste après pour la configuration de base.</p>
+      <div class="catalogue"></div>
+      <p class="hint">Bientôt : conversions et compression d'images, outils vidéo (idées #1 et #2 sur GitHub).</p>
+    </template>
+
+    <template id="tpl-palette">
+      <div class="title-row"><h1 data-title>Palette</h1><button type="button" data-settings>⚙ Réglages</button></div>
+      <label>Couleurs max <input class="count" type="number" min="2" max="256" value="16" /></label>
+      <input class="file" type="file" accept="image/*" hidden />
+      <div class="drop">Glisse une image ici, colle-la (⌘V / Ctrl+V) ou clique</div>
+      <div class="result" hidden>
+        <img class="preview" alt="Image source" />
+        <div class="swatches"></div>
         <div class="row">
-          <button id="copy-gpl">Copier .gpl (Godot, Aseprite, Krita, GIMP)</button>
-          <button id="copy-hex">Copier hex (Lospec)</button>
-          <span id="status" role="status"></span>
+          <button type="button" class="copy-gpl">Copier .gpl (Godot, Aseprite, Krita, GIMP)</button>
+          <button type="button" class="copy-hex">Copier hex (Lospec)</button>
+          <span class="status" role="status"></span>
         </div>
       </div>
-    </main>
+    </template>
 
-    <main id="tab-video" hidden>
-      <h1>Vidéo</h1>
-      <h2>Floutage des visages</h2>
+    <template id="tpl-video">
+      <div class="title-row"><h1 data-title>Floutage</h1><button type="button" data-settings>⚙ Réglages</button></div>
       <p class="hint">Crée « nom_flou.mp4 » à côté de l'original, son conservé. Visages de face bien couverts, profils moins : revois toujours la vidéo avant de publier.</p>
-      <div id="video-drop">Glisse une vidéo ici</div>
+      <div class="drop video-drop">Glisse une vidéo ici</div>
       <div class="row">
-        <progress id="video-progress" hidden></progress>
-        <span id="video-status" role="status"></span>
-        <button type="button" id="video-reveal" hidden>Montrer dans le dossier</button>
+        <progress class="video-progress" hidden></progress>
+        <span class="video-status" role="status"></span>
+        <button type="button" class="video-reveal" hidden>Montrer dans le dossier</button>
       </div>
-    </main>
+    </template>
 
-    <main id="tab-school-todo" hidden>
-      <h1>Pro · Todo</h1>
-      <p class="hint">Les tâches des rapports mails arrivent ici. Clique sur un texte ou sur ✎ pour le modifier (Entrée valide, vide = supprimé), glisse ⋮⋮ pour réordonner, ☆ pour passer en prioritaire.</p>
+    <template id="tpl-mail">
+      <div class="title-row"><h1 data-title>Mails</h1><button type="button" data-settings>⚙ Réglages</button></div>
+      <div class="notice need" hidden>
+        <p class="need-text"></p>
+        <button type="button" data-settings>Ouvrir les réglages</button>
+      </div>
+      <p class="hint account-hint"></p>
+      <div class="row">
+        <label>Depuis le <input class="since" type="date" /></label>
+        <button type="button" class="run">Analyser mes mails</button>
+        <span class="status" role="status"></span>
+      </div>
+      <div class="row"><label>Rapport <select class="history"></select></label></div>
+      <div class="report"></div>
+      <textarea class="editor" rows="24" hidden aria-label="Texte du rapport"></textarea>
+      <div class="row">
+        <button type="button" class="edit" hidden>Modifier le texte</button>
+        <button type="button" class="save" hidden>Enregistrer</button>
+      </div>
+    </template>
+
+    <template id="tpl-todo">
+      <div class="title-row"><h1 data-title>Todo</h1><button type="button" data-settings>⚙ Réglages</button></div>
+      <p class="hint">Les tâches des rapports mails arrivent ici. Clique sur un texte ou sur ✎ pour le modifier (Entrée valide, vide = supprimé), glisse ⋮⋮ pour réordonner, ☆ pour passer en prioritaire, ✉ pour ouvrir le mail d'origine.</p>
       <h2>Prioritaire</h2>
-      <ul id="school-prio-list"></ul>
-      <div class="row"><h2>À faire</h2><span id="school-todo-count"></span><button type="button" id="school-todo-clear">Retirer les faites</button></div>
-      <ul id="school-todo-list"></ul>
-      <form id="school-todo-form" class="row">
+      <ul class="todo-list prio-list"></ul>
+      <div class="row"><h2>À faire</h2><span class="todo-count"></span><button type="button" class="todo-clear">Retirer les faites</button></div>
+      <ul class="todo-list rest-list"></ul>
+      <form class="todo-form row">
         <input name="text" placeholder="Nouvelle tâche…" aria-label="Nouvelle tâche" />
         <button type="submit">Ajouter</button>
       </form>
-    </main>
+    </template>
 
-    <main id="tab-mail" hidden>
-      <h1>Pro · Mails</h1>
-      <div class="notice" id="mail-need" hidden>
-        <p>Pour utiliser cette fonctionnalité, il faut <strong>Claude Code</strong> installé et connecté à Gmail et Google Agenda.</p>
-        <button type="button" data-goto="settings">Ouvrir les réglages</button>
+    <template id="tpl-brique-settings">
+      <div class="title-row"><h1 data-title>Réglages</h1><button type="button" class="close">✕ Fermer</button></div>
+      <p class="hint type-hint"></p>
+      <h2>Nom</h2>
+      <p class="hint">Affiché dans le menu.</p>
+      <input class="name" />
+      <div class="mail-only">
+        <h2>Compte Gmail</h2>
+        <p class="hint">Atelier lit les mails de ce compte et y crée les brouillons et les événements d'agenda. Il n'envoie et ne supprime jamais rien.</p>
+        <div class="row">
+          <select class="account"></select>
+          <button type="button" class="connect">+ Connecter un autre compte</button>
+          <span class="connect-status" role="status"></span>
+        </div>
+        <h2>IA</h2>
+        <p class="hint">Reçoit le texte des mails et propose rapport, tâches, brouillons et changements d'agenda. Elle n'a accès à rien d'autre.</p>
+        <div class="row"><span>Claude Code (abonnement)</span><span class="claude-status" role="status"></span></div>
+        <h2>Consignes pour l'IA</h2>
+        <p class="hint">Une consigne par ligne, prioritaire sur les règles par défaut.</p>
+        <textarea class="notes" rows="5" placeholder="Ex. : Ignore tout ce qui concerne la cantine."></textarea>
       </div>
-      <p class="hint">Lance Claude sur le Gmail connecté : résumé, brouillons de réponse (jamais envoyés), mise à jour de Google Agenda (ajouts et corrections, jamais de suppression ni d'invité) et tâches. Sans date : depuis hier (vendredi le lundi). Compte 1 à 3 minutes, plus pour une longue période.</p>
-      <details>
-        <summary>Consignes pour Claude</summary>
-        <textarea id="mail-notes" rows="5" aria-label="Consignes pour l'analyse des mails" placeholder="Une consigne par ligne, ex. : Ignore tout ce qui concerne la cantine."></textarea>
-      </details>
-      <div class="row">
-        <label>Depuis le <input id="mail-since" type="date" /></label>
-        <button type="button" id="mail-run">Analyser mes mails</button>
-        <span id="mail-status" role="status"></span>
+      <div class="row actions">
+        <button type="button" class="done accent">Terminé</button>
+        <button type="button" class="delete">Supprimer la brique</button>
       </div>
-      <div class="row"><label>Rapport <select id="mail-history"></select></label></div>
-      <div id="mail-report"></div>
-      <textarea id="mail-editor" rows="24" hidden aria-label="Texte du rapport"></textarea>
-      <div class="row">
-        <button type="button" id="mail-edit" hidden>Modifier le texte</button>
-        <button type="button" id="mail-save" hidden>Enregistrer</button>
-      </div>
-    </main>
+    </template>
 
-    <main id="tab-settings" hidden>
-      <h1>Réglages · Comptes</h1>
-      <h2>Google</h2>
-      <p class="hint">Gmail et Google Agenda, connectés directement par Atelier avec ton propre compte. L'accès est rangé dans le trousseau de ton système ; « Déconnecter » le retire aussi chez Google. L'analyse des mails passera par cette connexion avec le choix du fournisseur IA ; pour l'instant elle utilise Claude Code.</p>
+    <template id="tpl-settings">
+      <h1>Réglages</h1>
+      <h2>Comptes Google</h2>
+      <p class="hint">Comptes connectés à Atelier. Chaque brique Mails + Todo en utilise un. L'accès est rangé dans le trousseau de ton système ; « Déconnecter » le retire aussi chez Google.</p>
+      <ul class="accounts"></ul>
       <div class="row">
-        <span id="google-status" role="status">…</span>
-        <button type="button" id="google-connect">Connecter Google</button>
-        <button type="button" id="google-disconnect" hidden>Déconnecter</button>
+        <button type="button" class="connect">+ Connecter un compte</button>
+        <span class="connect-status" role="status"></span>
       </div>
-      <h2>Intelligence artificielle</h2>
-      <p class="hint">Pour l'instant : Claude Code, avec ton abonnement Claude et ses connecteurs Gmail et Google Agenda (à activer sur claude.ai). Bientôt : clé API Claude ou OpenAI, au choix.</p>
+      <h2>IA</h2>
       <div class="row">
         <span>Claude Code</span>
-        <span id="claude-status" role="status">…</span>
-        <a href="https://docs.claude.com/en/docs/claude-code" id="claude-help" hidden>Installer Claude Code</a>
+        <span class="claude-status" role="status">…</span>
+        <a href="https://docs.claude.com/en/docs/claude-code" class="claude-help" hidden>Installer Claude Code</a>
       </div>
-    </main>
+      <p class="hint">Bientôt : clé API Claude ou OpenAI.</p>
+      <h2>Apparence</h2>
+      <p class="hint">Bientôt : couleur d'accent, thème clair ou sombre.</p>
+    </template>
   </body>
 </html>

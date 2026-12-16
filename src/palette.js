@@ -41,3 +41,69 @@ export const toHex = (rgb) => rgb.map((v) => v.toString(16).padStart(2, "0")).jo
 export const toGpl = (palette, name) =>
   `GIMP Palette\nName: ${name}\nColumns: 8\n#\n` +
   palette.map((c) => `${c.map((v) => String(v).padStart(3)).join(" ")}\t#${toHex(c)}`).join("\n") + "\n";
+
+// Palette brique view. Paste and drop listen on the document once (not in Node tests), and act on the view on screen.
+let current = null;
+if (typeof document !== "undefined") {
+  document.addEventListener("dragover", (e) => e.preventDefault());
+  document.addEventListener("drop", (e) => {
+    e.preventDefault();
+    if (current?.isConnected) current.load(e.dataTransfer.files[0]);
+  });
+  document.addEventListener("paste", (e) => {
+    const item = [...e.clipboardData.items].find((i) => i.type.startsWith("image/"));
+    if (item && current?.isConnected) current.load(item.getAsFile());
+  });
+}
+
+export function initPaletteView(root) {
+  const $ = (s) => root.querySelector(s);
+  let palette = [];
+  let name = "palette";
+  let lastFile;
+
+
+  async function load(file) {
+    if (!file || !file.type.startsWith("image/")) return;
+    name = file.name.replace(/\.[^.]+$/, "");
+    const img = await createImageBitmap(file);
+    // shortcut: downscale big images to ~200k px for speed, exact colors of tiny pixel art are kept
+    const scale = Math.min(1, Math.sqrt(200000 / (img.width * img.height)));
+    const canvas = new OffscreenCanvas(Math.ceil(img.width * scale), Math.ceil(img.height * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    $(".preview").src = URL.createObjectURL(file);
+    $(".drop").hidden = true;
+    $(".result").hidden = false;
+    palette = extractPalette(ctx.getImageData(0, 0, canvas.width, canvas.height).data, +$(".count").value);
+    render();
+  }
+
+  function render() {
+    $(".swatches").replaceChildren(
+      ...palette.map((c) => {
+        const b = document.createElement("button");
+        b.className = "swatch";
+        b.style.background = `#${toHex(c)}`;
+        b.title = `#${toHex(c)} — cliquer pour copier`;
+        b.onclick = () => copy(`#${toHex(c)}`);
+        return b;
+      })
+    );
+  }
+
+  async function copy(text) {
+    await navigator.clipboard.writeText(text);
+    $(".status").textContent = "Copié !";
+    setTimeout(() => ($(".status").textContent = ""), 1500);
+  }
+
+  $(".file").onchange = (e) => load((lastFile = e.target.files[0]));
+  $(".count").onchange = () => lastFile && load(lastFile);
+  $(".drop").onclick = () => $(".file").click();
+  $(".preview").onclick = () => $(".file").click();
+  $(".copy-gpl").onclick = () => copy(toGpl(palette, name));
+  $(".copy-hex").onclick = () => copy(palette.map(toHex).join("\n"));
+  root.load = (file) => load((lastFile = file));
+  current = root;
+}

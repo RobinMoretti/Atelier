@@ -102,21 +102,6 @@ async fn video_blur(app: tauri::AppHandle, path: String) -> Result<String, Strin
     .map_err(|e| e.to_string())?
 }
 
-// Same job as the "Mails et tâches d'enseignant" cloud routine, run locally so the result lands in the app.
-const MAIL_PROMPT: &str = "Tu assistes {WHO}. Réponds toujours en français. \
-Avec le connecteur Gmail, cherche les mails reçus {SINCE} et lis en entier les fils à caractère professionnel \
-(collègues, direction, clients, partenaires, étudiants, institutions, partages de documents de travail). Ignore newsletters, promotions, spams et mails privés, sauf s'ils contiennent une échéance. \
-1. Résumé trié : urgents, à traiter dans la semaine, informatif. \
-2. Pour chaque mail pro qui demande une réponse, crée un brouillon Gmail poli et concis (create_draft). N'envoie, ne supprime et n'archive jamais rien. \
-3. Avec le connecteur Google Calendar, compare les rendez-vous, réunions, jurys et échéances datés trouvés dans les mails à l'agenda (list_events, search_events) : crée les événements manquants (create_event) et corrige ceux dont la date, l'heure ou le lieu ont changé (update_event). N'ajoute jamais d'invités, ne supprime rien et ne réponds à aucune invitation ; en cas de doute, ne touche pas à l'agenda et signale-le. \
-4. Termine par une section « ## Prioritaire » (les tâches urgentes ou bloquantes) puis une section « ## À faire » (les autres tâches pro du jour et à venir), déduites des mails, une par ligne, uniquement en cases à cocher Markdown « - [ ] tâche (de Prénom Nom, échéance) [fil:ID] », où ID est l'identifiant Gmail du fil (thread id) d'où vient la tâche, en nommant toujours qui a envoyé le mail à l'origine de la tâche, jamais en liste à puces simple. \
-Rends un seul message en Markdown simple (titres, listes, gras, pas de tableaux ni de liens) avec les sections « ## Urgent », « ## Cette semaine », « ## Pour info », « ## Brouillons prêts », « ## Agenda » (les événements créés ou modifiés, ou « rien à changer »), « ## Prioritaire », « ## À faire ». Commence directement par « Urgent » : pas de préambule ni de bilan de ce que tu as fait ou lu. Si Gmail n'est pas accessible, dis-le en une ligne.";
-
-// Only read + draft + calendar create/update: in --print mode anything else is refused, so nothing can be sent or deleted.
-const MAIL_TOOLS: &str = "mcp__claude_ai_Gmail__search_threads mcp__claude_ai_Gmail__get_thread mcp__claude_ai_Gmail__get_message mcp__claude_ai_Gmail__list_drafts mcp__claude_ai_Gmail__create_draft \
-mcp__claude_ai_Google_Calendar__list_calendars mcp__claude_ai_Google_Calendar__list_events mcp__claude_ai_Google_Calendar__search_events mcp__claude_ai_Google_Calendar__get_event \
-mcp__claude_ai_Google_Calendar__create_event mcp__claude_ai_Google_Calendar__update_event";
-
 // Mode with Atelier's own Google connection: the AI gets the mails as text and answers JSON, with no tool at all.
 const MAIL_JSON_PROMPT: &str = "Tu assistes {WHO}. Nous sommes le {TODAY}. Réponds toujours en français. \
 Tu reçois en JSON les fils de mails reçus sur la période (« fils », avec leur id), les événements à venir de l'agenda (« agenda », avec leur id) et les tâches déjà ouvertes (« taches_ouvertes »). \
@@ -132,10 +117,10 @@ Ne recrée pas une tâche déjà ouverte, même reformulée : si un mail la fait
 « agenda » : rendez-vous, réunions, jurys et échéances datés trouvés dans les mails ; « creer » s'il manque à l'agenda, « modifier » (avec l'id de l'agenda) si la date, l'heure ou le lieu ont changé ; en cas de doute, ne mets rien. \
 Dates : « AAAA-MM-JJTHH:MM » en heure locale, ou « AAAA-MM-JJ » pour une journée entière (fin = lendemain). Listes vides si rien.";
 
-async fn mail_report_google(app: &tauri::AppHandle, since: Option<String>, notes: Option<String>, open: Vec<String>) -> Result<String, String> {
-    let me = google::google_status().unwrap_or_default();
+async fn mail_report_google(app: &tauri::AppHandle, account: String, since: Option<String>, notes: Option<String>, open: Vec<String>) -> Result<String, String> {
+    let me = account.clone();
     let (threads, cal) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
-        let token = google::access_token()?;
+        let token = google::access_token(&me)?;
         let threads = gmail::fetch_threads(&token, &gmail::period_query(since.as_deref(), gmail::today()), &me)?;
         Ok((threads, gmail::fetch_calendar(&token)?))
     })
@@ -150,14 +135,17 @@ async fn mail_report_google(app: &tauri::AppHandle, since: Option<String>, notes
     }
     prompt += &format!("\n\nDonnées :\n{}", gmail::prompt_data(&threads, &cal, &open));
     let plan = gmail::parse_plan(&run_claude(app, prompt, None).await?)?;
-    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> { Ok(gmail::apply(&google::access_token()?, &plan, &threads, &cal)) })
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> { Ok(gmail::apply(&google::access_token(&account)?, &plan, &threads, &cal)) })
         .await
         .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn mail_report(app: tauri::AppHandle, since: Option<String>, notes: Option<String>, open: Option<Vec<String>>) -> Result<String, String> {
-    // date goes into a query or a prompt: accept only YYYY-MM-DD
+async fn mail_report(app: tauri::AppHandle, account: String, since: Option<String>, notes: Option<String>, open: Option<Vec<String>>) -> Result<String, String> {
+    if account.is_empty() {
+        return Err("Aucun compte Gmail choisi pour cette brique : ouvre ses réglages.".into());
+    }
+    // date goes into a Gmail query: accept only YYYY-MM-DD
     let since = since.filter(|d| !d.is_empty());
     if let Some(d) = &since {
         if !(d.len() == 10 && d.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() })) {
@@ -165,24 +153,7 @@ async fn mail_report(app: tauri::AppHandle, since: Option<String>, notes: Option
         }
     }
     let open: Vec<String> = open.unwrap_or_default().into_iter().take(150).map(|t| t.trim().to_string()).collect();
-    if google::google_status().is_some() {
-        return mail_report_google(&app, since, notes, open).await;
-    }
-    // no Google account connected in Atelier: Claude Code reads Gmail through its own connectors
-    let since = match since.as_deref() {
-        None => "depuis hier (depuis vendredi si on est lundi)".to_string(),
-        Some(d) => format!("depuis le {d} inclus (recherche Gmail after:{})", d.replace('-', "/")),
-    };
-    let mut prompt = MAIL_PROMPT.replace("{WHO}", &who(&app)).replace("{SINCE}", &since);
-    if let Some(n) = notes.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        prompt += &format!("\n\nConsignes personnelles (prioritaires sur les règles ci-dessus) :\n{n}");
-    }
-    // open to-dos give Claude the context: no duplicate tasks, and news on existing ones
-    if !open.is_empty() {
-        let open: Vec<String> = open.iter().map(|t| format!("- {t}")).collect();
-        prompt += &format!("\n\nTâches déjà dans la todo (ne les recrée pas, même reformulées ; si un mail les fait avancer, les modifie ou les rend caduques, dis-le dans « Pour info ») :\n{}", open.join("\n"));
-    }
-    run_claude(&app, prompt, Some(MAIL_TOOLS)).await
+    mail_report_google(&app, account, since, notes, open).await
 }
 
 // True when a `claude` executable sits on the PATH the app uses (nothing is launched).
@@ -245,7 +216,7 @@ async fn run_claude(app: &tauri::AppHandle, prompt: String, tools: Option<&'stat
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![video_blur, mail_report, claude_available, google::google_connect, google::google_status, google::google_disconnect])
+        .invoke_handler(tauri::generate_handler![video_blur, mail_report, claude_available, google::google_connect, google::google_accounts, google::google_disconnect])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

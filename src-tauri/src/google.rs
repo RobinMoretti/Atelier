@@ -1,4 +1,4 @@
-// Google sign-in for a desktop app: PKCE + loopback redirect, refresh token kept in the OS keychain.
+// Google sign-in for a desktop app: PKCE + loopback redirect, one refresh token per account in the OS keychain.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Write};
@@ -15,7 +15,8 @@ const SCOPES: &str = "https://www.googleapis.com/auth/gmail.readonly https://www
 const SERVICE: &str = "atelier-google";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
-static TOKEN: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+// cached access tokens: (account email, token, valid until)
+static TOKENS: Mutex<Vec<(String, String, Instant)>> = Mutex::new(Vec::new());
 
 fn client() -> Result<(&'static str, &'static str), String> {
     match (CLIENT_ID, CLIENT_SECRET) {
@@ -83,41 +84,64 @@ fn token_request(form: &[(&str, &str)]) -> Result<serde_json::Value, String> {
     }
 }
 
-fn cache(body: &serde_json::Value) -> Result<String, String> {
+fn cache(email: &str, body: &serde_json::Value) -> Result<String, String> {
     let token = body["access_token"].as_str().ok_or("Réponse Google sans jeton")?.to_string();
     // refresh a minute early so a token never expires mid-request
     let ttl = body["expires_in"].as_u64().unwrap_or(3600).saturating_sub(60);
-    *TOKEN.lock().unwrap() = Some((token.clone(), Instant::now() + Duration::from_secs(ttl)));
+    let mut tokens = TOKENS.lock().unwrap();
+    tokens.retain(|(e, _, _)| e != email);
+    tokens.push((email.to_string(), token.clone(), Instant::now() + Duration::from_secs(ttl)));
     Ok(token)
 }
 
-// Valid access token, refreshed from the keychain when needed.
-pub fn access_token() -> Result<String, String> {
-    if let Some((t, until)) = TOKEN.lock().unwrap().as_ref() {
+fn save_accounts(list: &[String]) -> Result<(), String> {
+    entry("accounts")?.set_password(&serde_json::to_string(list).unwrap_or_default()).map_err(|e| format!("Trousseau : {e}"))
+}
+
+// Connected account emails. Moves the single-account entries of the first version to the per-account layout.
+#[tauri::command]
+pub fn google_accounts() -> Vec<String> {
+    let mut list: Vec<String> = entry("accounts").ok().and_then(|e| e.get_password().ok()).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
+    if let (Ok(old), Ok(email)) = (entry("refresh_token").and_then(|e| e.get_password().map_err(|e| e.to_string())), entry("email").and_then(|e| e.get_password().map_err(|e| e.to_string()))) {
+        if entry(&format!("refresh_token:{email}")).and_then(|e| e.set_password(&old).map_err(|e| e.to_string())).is_ok() {
+            if !list.contains(&email) {
+                list.push(email);
+            }
+            if save_accounts(&list).is_ok() {
+                for name in ["refresh_token", "email"] {
+                    let _ = entry(name).map(|e| e.delete_credential());
+                }
+            }
+        }
+    }
+    list
+}
+
+// Valid access token for one connected account, refreshed from the keychain when needed.
+pub fn access_token(email: &str) -> Result<String, String> {
+    if let Some((_, t, until)) = TOKENS.lock().unwrap().iter().find(|(e, _, _)| e == email) {
         if Instant::now() < *until {
             return Ok(t.clone());
         }
     }
     let (id, secret) = client()?;
-    let refresh = entry("refresh_token")?.get_password().map_err(|_| "Compte Google non connecté.".to_string())?;
+    let refresh = entry(&format!("refresh_token:{email}"))?.get_password().map_err(|_| format!("Compte Google {email} non connecté : connecte-le dans les réglages."))?;
     match token_request(&[("client_id", id), ("client_secret", secret), ("refresh_token", &refresh), ("grant_type", "refresh_token")]) {
-        Ok(body) => cache(&body),
+        Ok(body) => cache(email, &body),
         // revoked or expired consent: forget it so the UI offers to reconnect
         Err(e) if e == "invalid_grant" => {
-            forget();
-            Err("Accès Google expiré ou retiré : reconnecte ton compte.".into())
+            forget(email);
+            Err(format!("Accès Google expiré ou retiré pour {email} : reconnecte ce compte."))
         }
         Err(e) => Err(e),
     }
 }
 
-fn forget() {
-    for name in ["refresh_token", "email"] {
-        if let Ok(e) = entry(name) {
-            let _ = e.delete_credential();
-        }
-    }
-    *TOKEN.lock().unwrap() = None;
+fn forget(email: &str) {
+    let _ = entry(&format!("refresh_token:{email}")).map(|e| e.delete_credential());
+    let list: Vec<String> = google_accounts().into_iter().filter(|e| e != email).collect();
+    let _ = save_accounts(&list);
+    TOKENS.lock().unwrap().retain(|(e, _, _)| e != email);
 }
 
 fn wait_for_redirect(listener: &TcpListener) -> Result<String, String> {
@@ -184,8 +208,7 @@ pub async fn google_connect(app: tauri::AppHandle) -> Result<String, String> {
             ("grant_type", "authorization_code"),
         ])?;
         let refresh = body["refresh_token"].as_str().ok_or("Google n'a pas renvoyé de jeton durable : recommence.")?;
-        entry("refresh_token")?.set_password(refresh).map_err(|e| format!("Trousseau : {e}"))?;
-        let token = cache(&body)?;
+        let token = body["access_token"].as_str().ok_or("Réponse Google sans jeton")?.to_string();
 
         let profile: serde_json::Value = ureq::get("https://gmail.googleapis.com/gmail/v1/users/me/profile")
             .set("Authorization", &format!("Bearer {token}"))
@@ -193,28 +216,28 @@ pub async fn google_connect(app: tauri::AppHandle) -> Result<String, String> {
             .map_err(|e| format!("Gmail : {e}"))?
             .into_json()
             .map_err(|e| e.to_string())?;
-        let email = profile["emailAddress"].as_str().unwrap_or("compte Google").to_string();
-        entry("email")?.set_password(&email).map_err(|e| format!("Trousseau : {e}"))?;
+        let email = profile["emailAddress"].as_str().ok_or("Gmail n'a pas renvoyé l'adresse du compte.")?.to_string();
+        entry(&format!("refresh_token:{email}"))?.set_password(refresh).map_err(|e| format!("Trousseau : {e}"))?;
+        cache(&email, &body)?;
+        let mut list = google_accounts();
+        if !list.contains(&email) {
+            list.push(email.clone());
+            save_accounts(&list)?;
+        }
         Ok(email)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-// Connected account email, or None.
 #[tauri::command]
-pub fn google_status() -> Option<String> {
-    entry("email").ok()?.get_password().ok()
-}
-
-#[tauri::command]
-pub async fn google_disconnect() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn google_disconnect(email: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
         // best effort: revoke at Google, then always forget locally
-        if let Ok(refresh) = entry("refresh_token").and_then(|e| e.get_password().map_err(|e| e.to_string())) {
+        if let Ok(refresh) = entry(&format!("refresh_token:{email}")).and_then(|e| e.get_password().map_err(|e| e.to_string())) {
             let _ = ureq::post("https://oauth2.googleapis.com/revoke").send_form(&[("token", &refresh)]);
         }
-        forget();
+        forget(&email);
     })
     .await
     .map_err(|e| e.to_string())

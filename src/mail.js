@@ -1,6 +1,3 @@
-const $ = (s) => document.querySelector(s);
-const KEY = "atelier.mailReports";
-const NOTES_KEY = "atelier.mailNotes";
 const TASK = /^(\s*[-*] )\[([ xX])\] /;
 
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -38,7 +35,7 @@ export function renderMd(md) {
   return html;
 }
 
-// Pulls the to-do and priority sections out of a report: their items go to the school to-do list, the rest stays as the report.
+// Pulls the to-do and priority sections out of a report: their items go to the brique's to-do list, the rest stays as the report.
 export function splitTodos(md) {
   let todo = false;
   let prio = false;
@@ -62,26 +59,47 @@ export function splitTodos(md) {
   return { text: keep.join("\n").trim(), tasks };
 }
 
-// key name predates the rename to "school": changing it would drop saved to-dos
-const TODO_KEY = "atelier.esadTodos";
-
-// Returns { add(tasks, from), open() }: add skips tasks already listed (same text, case-insensitive), a priority task promotes its duplicate; open lists undone texts.
-export function initSchoolTodos() {
-  let todos = [];
+const load = (key, fallback) => {
   try {
-    todos = JSON.parse(localStorage.getItem(TODO_KEY)) || [];
-  } catch {}
-  const save = () => {
-    try {
-      localStorage.setItem(TODO_KEY, JSON.stringify(todos));
-    } catch {
-      alert("Impossible d'enregistrer la todo.");
-    }
-  };
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+const store = (key, value) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    alert("Impossible d'enregistrer.");
+  }
+};
+// Each Mails + Todo brique keeps its own to-do and reports.
+export const todoKey = (id) => `atelier.${id}.todos`;
+export const reportsKey = (id) => `atelier.${id}.reports`;
+
+// Adds report tasks to a brique's to-do: skips tasks already listed (same text, case-insensitive), a priority task promotes its duplicate.
+export function addTodos(id, tasks, from) {
+  const todos = load(todoKey(id), []);
+  for (const t of tasks) {
+    const dup = todos.find((x) => x.text.toLowerCase() === t.text.toLowerCase());
+    if (dup) {
+      dup.prio ||= t.prio;
+      dup.thread ||= t.thread;
+    } else todos.push({ id: crypto.randomUUID(), text: t.text, done: t.done, prio: t.prio, from, thread: t.thread });
+  }
+  store(todoKey(id), todos);
+}
+
+const openTodos = (id) => load(todoKey(id), []).filter((t) => !t.done).map((t) => t.text);
+
+export function initTodoView(root, brique) {
+  const $ = (s) => root.querySelector(s);
+  let todos = load(todoKey(brique.id), []);
+  const save = () => store(todoKey(brique.id), todos);
 
   function render() {
     const left = todos.filter((t) => !t.done).length;
-    $("#school-todo-count").textContent = `${left} restante${left > 1 ? "s" : ""} / ${todos.length}`;
+    $(".todo-count").textContent = `${left} restante${left > 1 ? "s" : ""} / ${todos.length}`;
     const items = todos.map((t) => {
         const li = document.createElement("li");
         li.className = t.done ? "todo done" : "todo";
@@ -104,7 +122,7 @@ export function initSchoolTodos() {
           [todos[i], todos[j]] = [o, t];
           save();
           render();
-          $(`#school-todo-list [data-id="${t.id}"] .grip`).focus();
+          $(`[data-id="${t.id}"] .grip`).focus();
         };
         const box = document.createElement("input");
         box.type = "checkbox";
@@ -150,12 +168,10 @@ export function initSchoolTodos() {
           mail.textContent = "✉";
           mail.title = "Ouvrir le fil Gmail";
           mail.setAttribute("aria-label", "Ouvrir le mail d'origine");
-          // authuser picks the right mailbox when the browser holds several Google accounts (else Gmail opens the default one)
-          mail.onclick = async () => {
-            const { invoke } = window.__TAURI__.core;
-            const user = await invoke("google_status");
-            const url = `https://mail.google.com/mail/${user ? `?authuser=${encodeURIComponent(user)}` : ""}#all/${t.thread}`;
-            invoke("plugin:opener|open_url", { url });
+          // authuser picks the brique's mailbox when the browser holds several Google accounts (else Gmail opens the default one)
+          mail.onclick = () => {
+            const user = brique.account ? `?authuser=${encodeURIComponent(brique.account)}` : "";
+            window.__TAURI__.core.invoke("plugin:opener|open_url", { url: `https://mail.google.com/mail/${user}#all/${t.thread}` });
           };
           li.append(mail);
         }
@@ -179,8 +195,8 @@ export function initSchoolTodos() {
         li.append(del);
         return li;
       });
-    $("#school-prio-list").replaceChildren(...items.filter((_, i) => todos[i].prio));
-    $("#school-todo-list").replaceChildren(...items.filter((_, i) => !todos[i].prio));
+    $(".prio-list").replaceChildren(...items.filter((_, i) => todos[i].prio));
+    $(".rest-list").replaceChildren(...items.filter((_, i) => !todos[i].prio));
   }
 
   // Pointer events, not HTML5 drag and drop: Tauri captures native drags for the video tab's file drop.
@@ -195,7 +211,7 @@ export function initSchoolTodos() {
     const drop = () => {
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", drop);
-      const order = [...$("#school-prio-list").children, ...$("#school-todo-list").children].map((x) => x.dataset.id);
+      const order = [...$(".prio-list").children, ...$(".rest-list").children].map((x) => x.dataset.id);
       todos.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
       save();
       render();
@@ -204,7 +220,28 @@ export function initSchoolTodos() {
     addEventListener("pointerup", drop);
   }
 
-  $("#school-todo-form").onsubmit = (e) => {
+  // Pointer events, not HTML5 drag and drop: Tauri captures native drags for the video brique's file drop.
+  function drag(e, li) {
+    e.preventDefault();
+    const list = li.parentElement;
+    li.classList.add("dragging");
+    const move = (ev) => {
+      const after = [...list.children].find((x) => x !== li && ev.clientY < x.getBoundingClientRect().top + x.offsetHeight / 2);
+      list.insertBefore(li, after || null);
+    };
+    const drop = () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", drop);
+      const order = [...$(".prio-list").children, ...$(".rest-list").children].map((x) => x.dataset.id);
+      todos.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      save();
+      render();
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", drop);
+  }
+
+  $(".todo-form").onsubmit = (e) => {
     e.preventDefault();
     const text = e.target.text.value.trim();
     if (!text) return;
@@ -213,25 +250,12 @@ export function initSchoolTodos() {
     save();
     render();
   };
-  $("#school-todo-clear").onclick = () => {
+  $(".todo-clear").onclick = () => {
     todos = todos.filter((t) => !t.done);
     save();
     render();
   };
   render();
-
-  const add = (tasks, from) => {
-    for (const t of tasks) {
-      const dup = todos.find((x) => x.text.toLowerCase() === t.text.toLowerCase());
-      if (dup) {
-        dup.prio ||= t.prio;
-        dup.thread ||= t.thread;
-      } else todos.push({ id: crypto.randomUUID(), text: t.text, done: t.done, prio: t.prio, from, thread: t.thread });
-    }
-    save();
-    render();
-  };
-  return { add, open: () => todos.filter((t) => !t.done).map((t) => t.text) };
 }
 
 export function toggleTask(md, i) {
@@ -239,74 +263,86 @@ export function toggleTask(md, i) {
   return md.split("\n").map((l) => (TASK.test(l) && n++ === i ? l.replace(TASK, (_, p, c) => `${p}[${c === " " ? "x" : " "}] `) : l)).join("\n");
 }
 
-// shortcut: reports live in the webview's localStorage like the posts, keep the last 60; move to a file if they must be backed up
-export function initMail(todo) {
+// shortcut: reports live in the webview's localStorage, keep the last 60; move to a file if they must be backed up
+export function initMailView(root, brique, { claudeOk }) {
   const { invoke } = window.__TAURI__.core;
-  let reports = [];
+  const $ = (s) => root.querySelector(s);
+  const key = reportsKey(brique.id);
+  let reports = load(key, []);
   let cur = 0;
-  try {
-    reports = JSON.parse(localStorage.getItem(KEY)) || [];
-  } catch {}
-  const save = () => localStorage.setItem(KEY, JSON.stringify(reports));
+  const save = () => store(key, reports);
   const label = (r) => new Date(r.date).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" });
-  // move the to-do section of every report (old ones included, oldest first) into the school to-do list
+  // move the to-do section of every report (old ones included, oldest first) into the brique's to-do list
   const moveTodos = (r) => {
     const { text, tasks } = splitTodos(r.text);
-    if (tasks.length) todo.add(tasks, `mail ${label(r)}`);
+    if (tasks.length) addTodos(brique.id, tasks, `mail ${label(r)}`);
     r.text = text;
   };
   [...reports].reverse().forEach(moveTodos);
   save();
 
+  // what is missing before this brique can run, said where it is used
+  const need = !brique.account
+    ? "Pour utiliser cette brique, choisis le compte Gmail à analyser dans ses réglages."
+    : !claudeOk
+      ? "Pour utiliser cette brique, il faut Claude Code installé sur cet ordinateur (voir ses réglages)."
+      : "";
+  $(".need").hidden = !need;
+  $(".need-text").textContent = need;
+  $(".run").disabled = !!need;
+  $(".account-hint").textContent = brique.account
+    ? `Analyse les mails de ${brique.account} : rapport, brouillons de réponse (jamais envoyés), agenda (ajouts et corrections, jamais de suppression ni d'invité) et tâches vers la todo. Sans date : depuis hier (vendredi le lundi). Compte 1 à 3 minutes.`
+    : "";
+
   const render = (i = cur) => {
     cur = i;
-    $("#mail-history").replaceChildren(
+    $(".history").replaceChildren(
       ...reports.map((r, j) => new Option(new Date(r.date).toLocaleString("fr-FR", { dateStyle: "full", timeStyle: "short" }) + (r.since ? ` · depuis le ${r.since.split("-").reverse().join("/")}` : ""), j))
     );
-    $("#mail-history").value = i;
-    $("#mail-report").innerHTML = reports[i] ? renderMd(reports[i].text) : "";
-    $("#mail-edit").hidden = !reports[i];
-    $("#mail-editor").hidden = true;
-    $("#mail-save").hidden = true;
-    $("#mail-report").hidden = false;
+    $(".history").value = i;
+    $(".report").innerHTML = reports[i] ? renderMd(reports[i].text) : "";
+    $(".edit").hidden = !reports[i];
+    $(".editor").hidden = true;
+    $(".save").hidden = true;
+    $(".report").hidden = false;
   };
 
-  $("#mail-report").onchange = (e) => {
+  $(".report").onchange = (e) => {
     reports[cur].text = toggleTask(reports[cur].text, +e.target.dataset.i);
     save();
   };
-  $("#mail-edit").onclick = () => {
-    $("#mail-editor").value = reports[cur].text;
-    $("#mail-editor").hidden = $("#mail-save").hidden = false;
-    $("#mail-report").hidden = $("#mail-edit").hidden = true;
+  $(".edit").onclick = () => {
+    $(".editor").value = reports[cur].text;
+    $(".editor").hidden = $(".save").hidden = false;
+    $(".report").hidden = $(".edit").hidden = true;
   };
-  $("#mail-save").onclick = () => {
-    reports[cur].text = $("#mail-editor").value;
+  $(".save").onclick = () => {
+    reports[cur].text = $(".editor").value;
     save();
     render();
   };
   // default "depuis le" to the last report's local day, so no mail falls between two reports
-  const sinceLast = () => reports[0] && ($("#mail-since").value = new Date(reports[0].date).toLocaleDateString("sv-SE"));
-  $("#mail-history").onchange = (e) => render(+e.target.value);
-  $("#mail-notes").value = localStorage.getItem(NOTES_KEY) || "";
-  $("#mail-notes").oninput = (e) => localStorage.setItem(NOTES_KEY, e.target.value);
-  $("#mail-run").onclick = async () => {
-    $("#mail-run").disabled = true;
-    $("#mail-status").textContent = "Claude lit tes mails…";
+  const sinceLast = () => reports[0] && ($(".since").value = new Date(reports[0].date).toLocaleDateString("sv-SE"));
+  $(".history").onchange = (e) => render(+e.target.value);
+  $(".run").onclick = async () => {
+    $(".run").disabled = true;
+    $(".status").textContent = "Atelier lit tes mails, Claude les analyse…";
     try {
-      const since = $("#mail-since").value || null;
-      const text = await invoke("mail_report", { since, notes: $("#mail-notes").value, open: todo.open() });
+      const since = $(".since").value || null;
+      const text = await invoke("mail_report", { account: brique.account, since, notes: brique.notes || "", open: openTodos(brique.id) });
+      // re-read: another view may have changed the list meanwhile
+      reports = load(key, []);
       const report = { date: Date.now(), since, text };
       moveTodos(report);
       reports = [report, ...reports].slice(0, 60);
       save();
-      $("#mail-status").textContent = "Tâches ajoutées à la todo Pro.";
+      $(".status").textContent = "Tâches ajoutées à la todo.";
       render(0);
       sinceLast();
     } catch (e) {
-      $("#mail-status").textContent = `Erreur : ${e}`;
+      $(".status").textContent = `Erreur : ${e}`;
     } finally {
-      $("#mail-run").disabled = false;
+      $(".run").disabled = false;
     }
   };
   render(0);
