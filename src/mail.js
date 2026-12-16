@@ -150,7 +150,13 @@ export function initSchoolTodos() {
           mail.textContent = "✉";
           mail.title = "Ouvrir le fil Gmail";
           mail.setAttribute("aria-label", "Ouvrir le mail d'origine");
-          mail.onclick = () => window.__TAURI__.core.invoke("plugin:opener|open_url", { url: `https://mail.google.com/mail/#all/${t.thread}` });
+          // authuser picks the right mailbox when the browser holds several Google accounts (else Gmail opens the default one)
+          mail.onclick = async () => {
+            const { invoke } = window.__TAURI__.core;
+            const user = await invoke("google_status");
+            const url = `https://mail.google.com/mail/${user ? `?authuser=${encodeURIComponent(user)}` : ""}#all/${t.thread}`;
+            invoke("plugin:opener|open_url", { url });
+          };
           li.append(mail);
         }
         const edit = document.createElement("button");
