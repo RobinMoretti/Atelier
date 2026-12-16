@@ -11,17 +11,13 @@
   <body>
     <nav>
       <strong>Atelier</strong>
-      <button data-tab="palette" class="active">Palette</button>
-      <button data-tab="social">Réseaux</button>
-      <button data-tab="video">Vidéo</button>
-      <button data-tab="mask">Masque</button>
-      <button data-tab="cv">CV</button>
-      <span class="nav-group">École</span>
+      <span class="nav-group">Image</span>
+      <button data-tab="palette" class="sub active">Palette</button>
+      <span class="nav-group">Vidéo</span>
+      <button data-tab="video" class="sub">Floutage</button>
+      <span class="nav-group">Pro</span>
       <button data-tab="mail" class="sub">Mails</button>
       <button data-tab="school-todo" class="sub">Todo</button>
-      <span class="nav-group">Réglages</span>
-      <button data-tab="style" class="sub">Style</button>
-      <button data-tab="directus" class="sub">Directus</button>
     </nav>
 
     <main id="tab-palette">
@@ -42,106 +38,6 @@
       </div>
     </main>
 
-    <main id="tab-social" hidden>
-      <h1>Réseaux sociaux</h1>
-      <div class="row"><h2>À faire</h2><span id="todo-count"></span></div>
-      <ul id="todo-list"></ul>
-      <form id="todo-form" class="row">
-        <input name="text" placeholder="Nouvelle tâche…" aria-label="Nouvelle tâche" />
-        <button type="submit">Ajouter</button>
-      </form>
-
-      <div class="row"><h2>Routine</h2><span id="routine-count"></span></div>
-      <p class="hint">Instagram (FR, grand public et scène culturelle) + Bluesky (EN, pros du JV expérimental), le blog nourrit les deux. Les cases se décochent seules chaque semaine / chaque mois.</p>
-      <ul id="routine-list"></ul>
-      <p class="hint">Expo ou résidence : annonce Insta + annonce Bluesky en anglais + fiche projet dans « Works » du blog, puis retour en photos.</p>
-
-      <div class="social">
-        <form id="post-form">
-          <input name="id" type="hidden" />
-          <div class="row">
-            <label>Date <input name="date" type="date" /></label>
-            <label>Format
-              <select name="format">
-                <option value="reel">Reel</option>
-                <option value="carousel">Carrousel</option>
-                <option value="story">Story</option>
-                <option value="post">Post</option>
-                <option value="thread">Thread Bluesky</option>
-                <option value="article">Article blog</option>
-              </select>
-            </label>
-            <label>Statut
-              <select name="status">
-                <option value="idea">Idée</option>
-                <option value="ready">Prêt</option>
-                <option value="posted">Posté</option>
-              </select>
-            </label>
-          </div>
-          <details id="brief">
-            <summary>Brief (contre la page blanche)</summary>
-            <label>Première ligne <input name="hook" placeholder="3 semaines de bidouille pour [projet], ça avance fort" /></label>
-            <label>Au programme : <input name="seen" placeholder="ce qu'on voit dans la vidéo" /></label>
-            <label>La galère <input name="pain" placeholder="J'ai douillé sur …, mais ça marche" /></label>
-            <label>Plus qu'à… <input name="next" placeholder="tout brancher" /></label>
-            <label>Quand / où <input name="when" placeholder="le [date] à [lieu]" /></label>
-            <label>La demande <input name="ask" value="Vous venez jouer ?" /></label>
-            <div class="row">
-              <button type="button" id="brief-fill">Remplir la légende</button>
-              <button type="button" id="brief-ai">3 légendes avec Claude</button>
-            </div>
-          </details>
-          <label>Légende / idée <textarea name="caption" rows="8"></textarea></label>
-          <small class="hint">Thread Bluesky : sépare les posts par une ligne « --- ».</small>
-          <div class="row">
-            <span class="hint">Tags :</span>
-            <span id="tag-bank" class="row"></span>
-            <input id="bank-new" placeholder="Projet : #tags @comptes" aria-label="Nouveau groupe de tags" />
-            <button type="button" id="bank-add">Ajouter</button>
-          </div>
-          <div class="row">
-            <button type="submit">Enregistrer</button>
-            <button type="button" id="post-new">Nouveau</button>
-            <button type="button" id="pad-send">Envoyer sur un pad</button>
-            <button type="button" id="pad-fetch">Récupérer du pad</button>
-            <button type="button" id="fix-ai">Corriger</button>
-            <button type="button" id="bluesky-ai">Version Bluesky (EN)</button>
-          </div>
-        </form>
-
-        <div>
-          <h2>Ce que le fil affiche</h2>
-          <p id="caption-preview"></p>
-          <ul id="caption-stats"></ul>
-          <div class="row"><h2>Propositions</h2><span id="ai-status" role="status"></span></div>
-          <div id="ai-options"></div>
-        </div>
-      </div>
-
-      <div class="row">
-        <h2>Planning</h2>
-        <button type="button" id="post-import">Importer (.json)</button>
-        <input id="post-import-file" type="file" accept=".json,application/json" hidden />
-      </div>
-      <ul id="post-list"></ul>
-
-      <div class="row">
-        <h2>Pads</h2>
-        <button type="button" id="pad-list">Lister mes pads</button>
-        <span id="pad-status" role="status"></span>
-      </div>
-      <form id="pad-new" class="row">
-        <input name="name" placeholder="Nom du projet…" aria-label="Nom du nouveau pad" />
-        <button type="submit">Créer le pad</button>
-      </form>
-      <ul id="pad-pads"></ul>
-      <form id="pad-key" class="row">
-        <input name="key" type="password" autocomplete="off" placeholder="Clé API Etherpad (APIKEY.txt)" aria-label="Clé API Etherpad" />
-        <button type="submit">Enregistrer la clé</button>
-      </form>
-    </main>
-
     <main id="tab-video" hidden>
       <h1>Vidéo</h1>
       <h2>Floutage des visages</h2>
@@ -154,18 +50,8 @@
       </div>
     </main>
 
-    <main id="tab-mask" hidden>
-      <h1>Masque</h1>
-      <p class="hint">Crée « nom_mask.png » à côté de chaque PNG : blanc là où c'est opaque, transparent ailleurs (seuil à 50 % d'opacité).</p>
-      <div id="mask-drop">Glisse une ou plusieurs images PNG ici</div>
-      <div class="row">
-        <span id="mask-status" role="status"></span>
-        <button type="button" id="mask-reveal" hidden>Montrer dans le dossier</button>
-      </div>
-    </main>
-
     <main id="tab-school-todo" hidden>
-      <h1>École · Todo</h1>
+      <h1>Pro · Todo</h1>
       <p class="hint">Les tâches des rapports mails arrivent ici. Clique sur un texte ou sur ✎ pour le modifier (Entrée valide, vide = supprimé), glisse ⋮⋮ pour réordonner, ☆ pour passer en prioritaire.</p>
       <h2>Prioritaire</h2>
       <ul id="school-prio-list"></ul>
@@ -178,7 +64,7 @@
     </main>
 
     <main id="tab-mail" hidden>
-      <h1>École · Mails</h1>
+      <h1>Pro · Mails</h1>
       <p class="hint">Lance Claude sur le Gmail connecté : résumé, brouillons de réponse (jamais envoyés), mise à jour de Google Agenda (ajouts et corrections, jamais de suppression ni d'invité) et tâches. Sans date : depuis hier (vendredi le lundi). Compte 1 à 3 minutes, plus pour une longue période.</p>
       <details>
         <summary>Consignes pour Claude</summary>
@@ -196,55 +82,6 @@
         <button type="button" id="mail-edit" hidden>Modifier le texte</button>
         <button type="button" id="mail-save" hidden>Enregistrer</button>
       </div>
-    </main>
-
-    <main id="tab-cv" hidden>
-      <h1>CV · Directus</h1>
-      <p class="hint">Projets, expositions et expériences de ton Directus (adresse « cms_url » dans profile.json). Les nouvelles fiches partent en brouillon. Claude propose des modifications (surlignées) que tu relis avant d'enregistrer ; ses recommandations restent ici, par fiche.</p>
-      <div class="row">
-        <label>Collection
-          <select id="cv-coll">
-            <option value="cv_projets">Projets</option>
-            <option value="cv_expositions">Expositions</option>
-            <option value="cv_experiences">Expériences</option>
-          </select>
-        </label>
-        <button type="button" id="cv-new">Nouvelle fiche</button>
-        <span id="cv-status" role="status"></span>
-      </div>
-      <div class="cv-layout">
-        <ul id="cv-list"></ul>
-        <div id="cv-edit" hidden>
-          <form id="cv-form">
-            <div id="cv-fields"></div>
-            <div class="row"><button type="submit">Enregistrer dans Directus</button></div>
-          </form>
-          <h2>Demander à Claude</h2>
-          <textarea id="cv-ask" rows="3" placeholder="Ex. : rédige la description à partir de https://… (vide = relecture et recommandations)" aria-label="Demande à Claude"></textarea>
-          <div class="row"><button type="button" id="cv-ai">Proposer</button><span id="cv-ai-status" role="status"></span></div>
-          <h2>Recommandations</h2>
-          <ul id="cv-recos"></ul>
-          <form id="cv-reco-form" class="row">
-            <input name="text" placeholder="Nouvelle recommandation…" aria-label="Nouvelle recommandation" />
-            <button type="submit">Ajouter</button>
-          </form>
-        </div>
-      </div>
-    </main>
-
-    <main id="tab-directus" hidden>
-      <h1>Réglages · Directus</h1>
-      <p class="hint">Token statique de l'utilisateur Directus « claude ». Il reste côté Rust : l'app peut l'enregistrer mais ne le relit jamais.</p>
-      <form id="cv-token" class="row">
-        <input name="token" type="password" autocomplete="off" placeholder="Token Directus" aria-label="Token Directus" />
-        <button type="submit">Enregistrer le token</button>
-        <span id="cv-token-status" role="status"></span>
-      </form>
-    </main>
-
-    <main id="tab-style" hidden class="style-guide">
-      <h1>Style graphique</h1>
-      <p class="hint">Ajoute ton guide de style (HTML) dans le champ « style_html » de profile.json.</p>
     </main>
   </body>
 </html>

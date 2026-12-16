@@ -34,23 +34,3 @@ export function initVideo() {
 
   $("#video-reveal").onclick = () => invoke("plugin:opener|reveal_item_in_dir", { paths: [out] });
 }
-
-export function initMask() {
-  const { invoke } = window.__TAURI__.core;
-  const { listen } = window.__TAURI__.event;
-  let outs = [];
-
-  listen("tauri://drag-drop", async ({ payload }) => {
-    if ($("#tab-mask").hidden || !payload.paths?.length) return;
-    $("#mask-reveal").hidden = true;
-    try {
-      outs = await invoke("image_mask", { paths: payload.paths });
-      $("#mask-status").textContent = `Fait : ${outs.map((p) => p.split(/[\\/]/).pop()).join(", ")}`;
-      $("#mask-reveal").hidden = false;
-    } catch (e) {
-      $("#mask-status").textContent = `Erreur : ${e}`;
-    }
-  });
-
-  $("#mask-reveal").onclick = () => invoke("plugin:opener|reveal_item_in_dir", { paths: outs });
-}

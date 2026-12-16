@@ -33,40 +33,10 @@ body:
       label: Palette
       description: Extraire une palette d'une image, copier en .gpl, copier en hex.
   - type: textarea
-    id: reseaux-todo
-    attributes:
-      label: Réseaux · À faire et Routine
-      description: Ajouter, cocher, retirer des tâches ; routine de la semaine et du mois.
-  - type: textarea
-    id: reseaux-legende
-    attributes:
-      label: Réseaux · Brief et légende
-      description: Brief → « Remplir la légende », vérification (125 caractères, hashtags…), banque de hashtags.
-  - type: textarea
-    id: reseaux-ia
-    attributes:
-      label: Réseaux · Claude
-      description: « 3 légendes avec Claude », « Corriger », « Version Bluesky (EN) ». Nécessite Claude Code.
-  - type: textarea
-    id: reseaux-planning
-    attributes:
-      label: Réseaux · Planning et aperçu du fil
-      description: Enregistrer, nouveau post, importer (.json), « Ce que le fil affiche ».
-  - type: textarea
-    id: pads
-    attributes:
-      label: Réseaux · Pads
-      description: Clé, lister, créer, envoyer sur un pad, récupérer du pad. Nécessite « pad_url » dans profile.json.
-  - type: textarea
     id: video
     attributes:
       label: Vidéo · Floutage des visages
       description: Choisir une vidéo, progression, résultat, « Montrer dans le dossier ». Nécessite uv et ffmpeg.
-  - type: textarea
-    id: masque
-    attributes:
-      label: Masque
-      description: Générer un masque, « Montrer dans le dossier ».
   - type: textarea
     id: ecole-mails
     attributes:
@@ -77,16 +47,6 @@ body:
     attributes:
       label: École · Todo
       description: Tâches venues des mails, prioritaire ☆, réordonner, modifier, retirer les faites.
-  - type: textarea
-    id: cv
-    attributes:
-      label: CV · Directus
-      description: Token, lister, nouvelle fiche, modifier, « Demander à Claude », recommandations. Nécessite « cms_url » dans profile.json.
-  - type: textarea
-    id: style
-    attributes:
-      label: Style
-      description: Affichage du guide (« style_html » dans profile.json).
   - type: textarea
     id: general
     attributes:

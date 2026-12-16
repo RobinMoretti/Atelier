@@ -51,7 +51,12 @@ export function splitTodos(md) {
     else if (!h) {
       const t = l.match(TASK);
       const li = l.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/);
-      if (t || li) tasks.push({ text: t ? l.slice(t[0].length).trim() : li[1].trim(), done: !!t && t[2] !== " ", prio });
+      if (!t && !li) continue;
+      let text = t ? l.slice(t[0].length).trim() : li[1].trim();
+      // "[fil:ID]" = Gmail thread the task comes from
+      const fil = text.match(/\s*\[fil:\s*([\w-]+)\]\s*$/);
+      if (fil) text = text.slice(0, fil.index).trim();
+      tasks.push({ text, done: !!t && t[2] !== " ", prio, ...(fil && { thread: fil[1] }) });
     }
   }
   return { text: keep.join("\n").trim(), tasks };
@@ -60,7 +65,7 @@ export function splitTodos(md) {
 // key name predates the rename to "school": changing it would drop saved to-dos
 const TODO_KEY = "atelier.esadTodos";
 
-// Returns add(tasks, from): appends tasks not already listed (same text, case-insensitive); a priority task promotes its duplicate.
+// Returns { add(tasks, from), open() }: add skips tasks already listed (same text, case-insensitive), a priority task promotes its duplicate; open lists undone texts.
 export function initSchoolTodos() {
   let todos = [];
   try {
@@ -140,6 +145,14 @@ export function initSchoolTodos() {
           tag.textContent = t.from;
           li.append(tag);
         }
+        if (t.thread) {
+          const mail = document.createElement("button");
+          mail.textContent = "✉";
+          mail.title = "Ouvrir le fil Gmail";
+          mail.setAttribute("aria-label", "Ouvrir le mail d'origine");
+          mail.onclick = () => window.__TAURI__.core.invoke("plugin:opener|open_url", { url: `https://mail.google.com/mail/#all/${t.thread}` });
+          li.append(mail);
+        }
         const edit = document.createElement("button");
         edit.textContent = "✎";
         edit.setAttribute("aria-label", "Modifier la tâche");
@@ -201,15 +214,18 @@ export function initSchoolTodos() {
   };
   render();
 
-  return (tasks, from) => {
+  const add = (tasks, from) => {
     for (const t of tasks) {
       const dup = todos.find((x) => x.text.toLowerCase() === t.text.toLowerCase());
-      if (dup) dup.prio ||= t.prio;
-      else todos.push({ id: crypto.randomUUID(), text: t.text, done: t.done, prio: t.prio, from });
+      if (dup) {
+        dup.prio ||= t.prio;
+        dup.thread ||= t.thread;
+      } else todos.push({ id: crypto.randomUUID(), text: t.text, done: t.done, prio: t.prio, from, thread: t.thread });
     }
     save();
     render();
   };
+  return { add, open: () => todos.filter((t) => !t.done).map((t) => t.text) };
 }
 
 export function toggleTask(md, i) {
@@ -218,7 +234,7 @@ export function toggleTask(md, i) {
 }
 
 // shortcut: reports live in the webview's localStorage like the posts, keep the last 60; move to a file if they must be backed up
-export function initMail(addTodos) {
+export function initMail(todo) {
   const { invoke } = window.__TAURI__.core;
   let reports = [];
   let cur = 0;
@@ -230,7 +246,7 @@ export function initMail(addTodos) {
   // move the to-do section of every report (old ones included, oldest first) into the school to-do list
   const moveTodos = (r) => {
     const { text, tasks } = splitTodos(r.text);
-    if (tasks.length) addTodos(tasks, `mail ${label(r)}`);
+    if (tasks.length) todo.add(tasks, `mail ${label(r)}`);
     r.text = text;
   };
   [...reports].reverse().forEach(moveTodos);
@@ -273,12 +289,12 @@ export function initMail(addTodos) {
     $("#mail-status").textContent = "Claude lit tes mails…";
     try {
       const since = $("#mail-since").value || null;
-      const text = await invoke("mail_report", { since, notes: $("#mail-notes").value });
+      const text = await invoke("mail_report", { since, notes: $("#mail-notes").value, open: todo.open() });
       const report = { date: Date.now(), since, text };
       moveTodos(report);
       reports = [report, ...reports].slice(0, 60);
       save();
-      $("#mail-status").textContent = "Tâches ajoutées à la todo École.";
+      $("#mail-status").textContent = "Tâches ajoutées à la todo Pro.";
       render(0);
       sinceLast();
     } catch (e) {

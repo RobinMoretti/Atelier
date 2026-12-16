@@ -1,8 +1,6 @@
 import { extractPalette, toHex, toGpl } from "./palette.js";
-import { initSocial, initTodos, initRoutine } from "./social.js";
-import { initVideo, initMask } from "./video.js";
+import { initVideo } from "./video.js";
 import { initMail, initSchoolTodos } from "./mail.js";
-import { initCms } from "./cms.js";
 
 const $ = (s) => document.querySelector(s);
 let palette = [];
@@ -68,15 +66,6 @@ document.querySelectorAll("nav button[data-tab]").forEach((a) => {
     document.querySelectorAll("main").forEach((m) => (m.hidden = m.id !== `tab-${a.dataset.tab}`));
   };
 });
-initSocial();
-initTodos();
-initRoutine();
 initVideo();
-initMask();
 initMail(initSchoolTodos());
-initCms();
 
-// the style guide is personal: it lives in profile.json, not in the repo
-window.__TAURI__.core.invoke("profile_get").then(({ style_html }) => {
-  if (style_html) document.querySelector("#tab-style").innerHTML = style_html;
-});

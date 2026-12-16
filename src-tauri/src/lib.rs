@@ -1,7 +1,5 @@
-use std::{collections::HashMap, fs};
+use std::fs;
 use tauri::Manager;
-
-const PAD_METHODS: [&str; 4] = ["listAllPads", "createPad", "getText", "setText"];
 
 fn key_path(app: &tauri::AppHandle, name: &str) -> Result<std::path::PathBuf, String> {
     Ok(app.path().app_config_dir().map_err(|e| e.to_string())?.join(name))
@@ -18,11 +16,6 @@ fn profile_str(app: &tauri::AppHandle, field: &str) -> Option<String> {
 
 fn who(app: &tauri::AppHandle) -> String {
     profile_str(app, "who").unwrap_or_else(|| "l'utilisateur·ice".into())
-}
-
-#[tauri::command]
-fn profile_get(app: tauri::AppHandle) -> serde_json::Value {
-    profile(&app)
 }
 
 fn home_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -48,114 +41,6 @@ fn hide_console(cmd: &mut std::process::Command) {
     }
     #[cfg(not(windows))]
     let _ = cmd;
-}
-
-fn save_key(app: &tauri::AppHandle, name: &str, key: &str) -> Result<(), String> {
-    let path = key_path(app, name)?;
-    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(path, key.trim()).map_err(|e| e.to_string())
-}
-
-// The API key stays on the Rust side: the webview can store it but never read it back.
-#[tauri::command]
-fn pad_set_key(app: tauri::AppHandle, key: String) -> Result<(), String> {
-    save_key(&app, "etherpad-key.txt", &key)
-}
-
-#[tauri::command]
-async fn pad_api(
-    app: tauri::AppHandle,
-    method: String,
-    params: HashMap<String, String>,
-) -> Result<serde_json::Value, String> {
-    if !PAD_METHODS.contains(&method.as_str()) {
-        return Err(format!("Méthode non autorisée : {method}"));
-    }
-    let key = fs::read_to_string(key_path(&app, "etherpad-key.txt")?)
-        .map_err(|_| "Clé API Etherpad manquante : enregistre-la d'abord.".to_string())?;
-    let pad = profile_str(&app, "pad_url").ok_or("Adresse du pad manquante : ajoute « pad_url » dans profile.json.")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut form: Vec<(&str, &str)> = vec![("apikey", key.trim())];
-        form.extend(params.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-        // Etherpad answers errors with HTTP 4xx and a JSON body: read the body either way.
-        let res = match ureq::post(&format!("{pad}/api/1.3.1/{method}")).send_form(&form) {
-            Ok(r) | Err(ureq::Error::Status(_, r)) => r,
-            Err(e) => return Err(format!("Pad injoignable : {e}")),
-        };
-        let body: serde_json::Value = res.into_json().map_err(|e| e.to_string())?;
-        if body["code"] == 0 {
-            Ok(body["data"].clone())
-        } else {
-            Err(body["message"].as_str().unwrap_or("Erreur Etherpad").to_string())
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-const CMS_COLLECTIONS: [&str; 3] = ["cv_projets", "cv_expositions", "cv_experiences"];
-
-#[tauri::command]
-fn cms_set_token(app: tauri::AppHandle, token: String) -> Result<(), String> {
-    save_key(&app, "directus-token.txt", &token)
-}
-
-// Only reads fields and reads/creates/updates CV items: no delete, no other collection.
-fn cms_path_ok(method: &str, path: &str) -> bool {
-    let p: Vec<&str> = path.split('?').next().unwrap_or("").split('/').collect();
-    let coll = p.get(1).is_some_and(|c| CMS_COLLECTIONS.contains(c));
-    match (method, p.as_slice()) {
-        ("GET", ["fields" | "items", _]) => coll,
-        ("POST", ["items", _]) => coll,
-        ("PATCH", ["items", _, id]) => coll && !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()),
-        _ => false,
-    }
-}
-
-#[tauri::command]
-async fn cms_api(app: tauri::AppHandle, method: String, path: String, body: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
-    if !cms_path_ok(&method, &path) {
-        return Err(format!("Requête non autorisée : {method} {path}"));
-    }
-    let token = fs::read_to_string(key_path(&app, "directus-token.txt")?)
-        .map_err(|_| "Token Directus manquant : enregistre-le dans Réglages › Directus.".to_string())?;
-    let cms = profile_str(&app, "cms_url").ok_or("Adresse Directus manquante : ajoute « cms_url » dans profile.json.")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let req = ureq::request(&method, &format!("{cms}/{path}")).set("Authorization", &format!("Bearer {}", token.trim()));
-        let res = match body {
-            Some(b) => req.send_json(b),
-            None => req.call(),
-        };
-        let res = match res {
-            Ok(r) | Err(ureq::Error::Status(_, r)) => r,
-            Err(e) => return Err(format!("Directus injoignable : {e}")),
-        };
-        let body: serde_json::Value = res.into_json().map_err(|e| e.to_string())?;
-        match body["errors"][0]["message"].as_str() {
-            Some(m) => Err(m.to_string()),
-            None => Ok(body["data"].clone()),
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-const CMS_PROMPT: &str = "Tu aides {WHO} à tenir à jour son CV en ligne. Voici une fiche de la collection Directus « {COLL} ».\n\nChamps disponibles (nom, type, interface, choix) :\n{FIELDS}\n\n\
-Valeurs actuelles :\n{ITEM}\n\nDemande : {ASK}\n\n\
-Règles : français, ton sobre et factuel à la troisième personne ou sans sujet, comme un CV d'artiste. N'invente aucun fait, date, lieu ni nom : \
-si une info manque, ne remplis pas le champ et ajoute une recommandation. Champs HTML : seulement <p>, <strong>, <em>, <a href>. Dates au format AAAA-MM-JJ. \
-Tu peux lire les liens fournis (WebFetch) ou chercher sur le web pour vérifier. \
-Réponds uniquement avec un objet JSON, sans texte autour : {\"changes\": {champ: nouvelle valeur, seulement les champs à modifier}, \
-\"recommendations\": [phrases courtes : ce qui manque ou à vérifier, photos à ajouter, incohérences]}.";
-
-#[tauri::command]
-async fn cms_ai(app: tauri::AppHandle, collection: String, fields: String, item: String, ask: String) -> Result<String, String> {
-    if !CMS_COLLECTIONS.contains(&collection.as_str()) {
-        return Err(format!("Collection non autorisée : {collection}"));
-    }
-    let ask = if ask.trim().is_empty() { "relis la fiche, corrige et uniformise ce qui peut l'être, et liste les recommandations." } else { ask.trim() };
-    let prompt = CMS_PROMPT.replace("{WHO}", &who(&app)).replace("{COLL}", &collection).replace("{FIELDS}", &fields).replace("{ITEM}", &item).replace("{ASK}", ask);
-    run_claude(&app, prompt, Some("WebFetch WebSearch")).await
 }
 
 // Blurs faces into `<name>_flou.mp4` next to the source; emits "blur-progress" with "frame/total" lines.
@@ -214,37 +99,14 @@ async fn video_blur(app: tauri::AppHandle, path: String) -> Result<String, Strin
     .map_err(|e| e.to_string())?
 }
 
-// Opaque pixels (alpha >= 128) become white, the rest fully transparent.
-fn to_mask(mut img: image::RgbaImage) -> image::RgbaImage {
-    for p in img.pixels_mut() {
-        p.0 = if p.0[3] >= 128 { [255; 4] } else { [0; 4] };
-    }
-    img
-}
-
-// Writes `<name>_mask.png` next to each source PNG.
-#[tauri::command]
-fn image_mask(paths: Vec<String>) -> Result<Vec<String>, String> {
-    paths
-        .iter()
-        .map(|path| {
-            let src = std::path::PathBuf::from(path);
-            let img = image::open(&src).map_err(|e| format!("{path} : {e}"))?.into_rgba8();
-            let dst = src.with_file_name(format!("{}_mask.png", src.file_stem().unwrap().to_string_lossy()));
-            to_mask(img).save(&dst).map_err(|e| format!("{path} : {e}"))?;
-            Ok(dst.to_string_lossy().into_owned())
-        })
-        .collect()
-}
-
 // Same job as the "Mails et tâches d'enseignant" cloud routine, run locally so the result lands in the app.
 const MAIL_PROMPT: &str = "Tu assistes {WHO}. Réponds toujours en français. \
 Avec le connecteur Gmail, cherche les mails reçus {SINCE} et lis en entier les fils à caractère professionnel \
-(école, collègues, direction, étudiants, partages de documents liés à l'enseignement). Ignore newsletters, promotions, spams et mails privés, sauf s'ils contiennent une échéance. \
+(collègues, direction, clients, partenaires, étudiants, institutions, partages de documents de travail). Ignore newsletters, promotions, spams et mails privés, sauf s'ils contiennent une échéance. \
 1. Résumé trié : urgents, à traiter dans la semaine, informatif. \
 2. Pour chaque mail pro qui demande une réponse, crée un brouillon Gmail poli et concis (create_draft). N'envoie, ne supprime et n'archive jamais rien. \
 3. Avec le connecteur Google Calendar, compare les rendez-vous, réunions, jurys et échéances datés trouvés dans les mails à l'agenda (list_events, search_events) : crée les événements manquants (create_event) et corrige ceux dont la date, l'heure ou le lieu ont changé (update_event). N'ajoute jamais d'invités, ne supprime rien et ne réponds à aucune invitation ; en cas de doute, ne touche pas à l'agenda et signale-le. \
-4. Termine par une section « ## Prioritaire » (les tâches urgentes ou bloquantes) puis une section « ## À faire » (les autres tâches d'enseignant du jour et à venir), déduites des mails, une par ligne, uniquement en cases à cocher Markdown « - [ ] tâche (de Prénom Nom, échéance) », en nommant toujours qui a envoyé le mail à l'origine de la tâche, jamais en liste à puces simple. \
+4. Termine par une section « ## Prioritaire » (les tâches urgentes ou bloquantes) puis une section « ## À faire » (les autres tâches pro du jour et à venir), déduites des mails, une par ligne, uniquement en cases à cocher Markdown « - [ ] tâche (de Prénom Nom, échéance) [fil:ID] », où ID est l'identifiant Gmail du fil (thread id) d'où vient la tâche, en nommant toujours qui a envoyé le mail à l'origine de la tâche, jamais en liste à puces simple. \
 Rends un seul message en Markdown simple (titres, listes, gras, pas de tableaux ni de liens) avec les sections « ## Urgent », « ## Cette semaine », « ## Pour info », « ## Brouillons prêts », « ## Agenda » (les événements créés ou modifiés, ou « rien à changer »), « ## Prioritaire », « ## À faire ». Commence directement par « Urgent » : pas de préambule ni de bilan de ce que tu as fait ou lu. Si Gmail n'est pas accessible, dis-le en une ligne.";
 
 // Only read + draft + calendar create/update: in --print mode anything else is refused, so nothing can be sent or deleted.
@@ -253,7 +115,7 @@ mcp__claude_ai_Google_Calendar__list_calendars mcp__claude_ai_Google_Calendar__l
 mcp__claude_ai_Google_Calendar__create_event mcp__claude_ai_Google_Calendar__update_event";
 
 #[tauri::command]
-async fn mail_report(app: tauri::AppHandle, since: Option<String>, notes: Option<String>) -> Result<String, String> {
+async fn mail_report(app: tauri::AppHandle, since: Option<String>, notes: Option<String>, open: Option<Vec<String>>) -> Result<String, String> {
     let since = match since.as_deref().filter(|d| !d.is_empty()) {
         None => "depuis hier (depuis vendredi si on est lundi)".to_string(),
         // date goes into the prompt: accept only YYYY-MM-DD
@@ -266,37 +128,12 @@ async fn mail_report(app: tauri::AppHandle, since: Option<String>, notes: Option
     if let Some(n) = notes.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         prompt += &format!("\n\nConsignes personnelles (prioritaires sur les règles ci-dessus) :\n{n}");
     }
+    // open to-dos give Claude the context: no duplicate tasks, and news on existing ones
+    let open: Vec<String> = open.unwrap_or_default().into_iter().take(150).map(|t| format!("- {}", t.trim())).collect();
+    if !open.is_empty() {
+        prompt += &format!("\n\nTâches déjà dans la todo (ne les recrée pas, même reformulées ; si un mail les fait avancer, les modifie ou les rend caduques, dis-le dans « Pour info ») :\n{}", open.join("\n"));
+    }
     run_claude(&app, prompt, Some(MAIL_TOOLS)).await
-}
-
-const CAPTION_PROMPT: &str = "Tu écris des légendes Instagram pour {WHO}, en français, avec sa voix :\n{VOICE}\n\n\
-Règles : si c'est un reel, la vidéo fait l'accroche et la première ligne (moins de 125 caractères) donne le contexte et la demande. \
-Ne commence jamais par un emoji, un hashtag ou une salutation. Corps : 2 à 4 paragraphes courts à la première personne, avec les mots que les gens taperaient dans la recherche. \
-Une seule demande (question, venir jouer, lien en bio). 3 à 5 hashtags précis sur la dernière ligne. Aucun tiret cadratin, aucun jargon marketing. \
-N'invente aucun fait, aucun @compte, aucune date ni aucun lieu : si une info manque, écris [à compléter]. \
-Écris 3 propositions différentes, séparées par une ligne contenant seulement ---, sans titre, numéro ni commentaire. N'utilise aucun outil.\n\nBrief et brouillon :\n{TEXT}";
-
-const BLUESKY_PROMPT: &str = "Adapt this Instagram caption by {WHO_EN} into an English Bluesky thread for international experimental and art game people. 2 to 4 posts, each under 280 characters, separated by a line containing only ---. \
-Casual first person, at most 2 inline hashtags, no em dashes, no marketing words, keep @mentions as they are, don't invent facts. Output only the thread, use no tools.\n\nCaption:\n{TEXT}";
-
-const FIX_PROMPT: &str = "Corrige l'orthographe, la grammaire, les accords et la ponctuation de ce texte de {WHO}. \
-Garde son ton familier, ses expressions, ses emoji, hashtags, @mentions et retours à la ligne. \
-Ne reformule pas et n'ajoute rien. Typographie française : espace avant « : ; ? ! ». Remplace les tirets cadratins par une virgule ou deux points. \
-Rends uniquement le texte corrigé, sans commentaire, et n'utilise aucun outil.\n\nTexte :\n{TEXT}";
-
-#[tauri::command]
-async fn caption_ai(app: tauri::AppHandle, mode: String, text: String) -> Result<String, String> {
-    let prompt = match mode.as_str() {
-        "caption" => {
-            let voice = fs::read_to_string(home_dir(&app)?.join(".claude/instagram/voice.md")).unwrap_or_default();
-            CAPTION_PROMPT.replace("{VOICE}", &voice).replace("{TEXT}", &text)
-        }
-        "bluesky" => BLUESKY_PROMPT.replace("{TEXT}", &text),
-        "fix" => FIX_PROMPT.replace("{TEXT}", &text),
-        _ => return Err(format!("Mode inconnu : {mode}")),
-    };
-    let who_en = profile_str(&app, "who_en").unwrap_or_else(|| "the user".into());
-    run_claude(&app, prompt.replace("{WHO}", &who(&app)).replace("{WHO_EN}", &who_en), None).await
 }
 
 async fn run_claude(app: &tauri::AppHandle, prompt: String, tools: Option<&'static str>) -> Result<String, String> {
@@ -352,31 +189,8 @@ async fn run_claude(app: &tauri::AppHandle, prompt: String, tools: Option<&'stat
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![profile_get, pad_set_key, pad_api, video_blur, image_mask, mail_report, caption_ai, cms_set_token, cms_api, cms_ai])
+        .invoke_handler(tauri::generate_handler![video_blur, mail_report])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{cms_path_ok, to_mask};
-
-    #[test]
-    fn mask_pixels() {
-        let img = image::RgbaImage::from_raw(3, 1, vec![9, 9, 9, 255, 9, 9, 9, 127, 9, 9, 9, 128]).unwrap();
-        assert_eq!(to_mask(img).into_raw(), vec![255, 255, 255, 255, 0, 0, 0, 0, 255, 255, 255, 255]);
-    }
-
-    #[test]
-    fn cms_paths() {
-        assert!(cms_path_ok("GET", "items/cv_projets?fields=*&limit=-1"));
-        assert!(cms_path_ok("GET", "fields/cv_expositions"));
-        assert!(cms_path_ok("POST", "items/cv_experiences"));
-        assert!(cms_path_ok("PATCH", "items/cv_projets/12"));
-        assert!(!cms_path_ok("PATCH", "items/cv_projets"));
-        assert!(!cms_path_ok("DELETE", "items/cv_projets/12"));
-        assert!(!cms_path_ok("GET", "items/directus_users"));
-        assert!(!cms_path_ok("PATCH", "items/cv_projets/12/../../users"));
-        assert!(!cms_path_ok("GET", "users/me"));
-    }
-}

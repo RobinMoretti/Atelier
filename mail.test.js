@@ -14,4 +14,5 @@ assert.deepEqual(splitTodos(plain), {
   text: "## Urgent\n- appeler\n## Pour info\n- rien",
   tasks: [{ text: "jury", done: false, prio: true }, { text: "corriger", done: false, prio: false }, { text: "rendu", done: true, prio: false }],
 });
+assert.deepEqual(splitTodos("## À faire\n- [ ] relire (de Ana, lundi) [fil:18c2f0a9b]").tasks, [{ text: "relire (de Ana, lundi)", done: false, prio: false, thread: "18c2f0a9b" }]);
 console.log("mail ok");
