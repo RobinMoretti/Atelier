@@ -93,7 +93,7 @@ Pour les releases, les mêmes valeurs sont des secrets du repo GitHub (*Settings
 
 ## Publier une nouvelle version
 
-La version macOS est signée avec le Developer ID de Robin et notarisée par Apple (pas d'avertissement à l'installation, et le trousseau reconnaît l'app d'une version à l'autre). En local : `export APPLE_SIGNING_IDENTITY="Developer ID Application: …"` avant `npm run tauri build`. Pour les releases, secrets du repo : `APPLE_CERTIFICATE` (le .p12 en base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (mot de passe d'app créé sur appleid.apple.com) et `APPLE_TEAM_ID`.
+La version macOS est signée avec le Developer ID de Robin : le trousseau reconnaît l'app d'une version à l'autre. La notarisation par Apple (qui supprime l'avertissement à l'installation) est en pause en attendant le renouvellement du contrat développeur : décommenter `APPLE_ID`, `APPLE_PASSWORD` et `APPLE_TEAM_ID` dans `.github/workflows/release.yml` pour la réactiver. En local : `export APPLE_SIGNING_IDENTITY="Developer ID Application: …"` avant `npm run tauri build`. Pour les releases, secrets du repo : `APPLE_CERTIFICATE` (le .p12 en base64), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` (mot de passe d'app créé sur appleid.apple.com) et `APPLE_TEAM_ID`.
 
 
 1. Monter la version dans `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` et `package.json` (ex. `0.3.0`), committer, pousser.
