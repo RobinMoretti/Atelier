@@ -64,6 +64,7 @@ code { font-family: var(--mono); font-size: 0.9em; background: var(--key); paddi
 
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .hint { color: var(--dim); font-size: var(--text-s); }
+.notice { border: 1px solid var(--accent); border-radius: var(--radius-l); background: var(--panel); padding: 4px 16px 12px; max-width: 820px; }
 .tag { font: var(--text-xs) var(--mono); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-s); padding: 0 5px; margin: 0 4px; }
 [role="status"] { font: var(--text-s) var(--mono); color: var(--dim); }
 

@@ -1,6 +1,7 @@
 import { extractPalette, toHex, toGpl } from "./palette.js";
 import { initVideo } from "./video.js";
-import { initMail, initSchoolTodos, initGoogle } from "./mail.js";
+import { initMail, initSchoolTodos } from "./mail.js";
+import { initGoogle, initClaude, initGoto } from "./settings.js";
 
 const $ = (s) => document.querySelector(s);
 let palette = [];
@@ -69,4 +70,6 @@ document.querySelectorAll("nav button[data-tab]").forEach((a) => {
 initVideo();
 initMail(initSchoolTodos());
 initGoogle();
+initClaude();
+initGoto();
 

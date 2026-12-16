@@ -138,6 +138,13 @@ async fn mail_report(app: tauri::AppHandle, since: Option<String>, notes: Option
     run_claude(&app, prompt, Some(MAIL_TOOLS)).await
 }
 
+// True when a `claude` executable sits on the PATH the app uses (nothing is launched).
+#[tauri::command]
+fn claude_available(app: tauri::AppHandle) -> bool {
+    let names: &[&str] = if cfg!(windows) { &["claude.cmd", "claude.exe"] } else { &["claude"] };
+    home_dir(&app).and_then(|h| env_path(&h)).is_ok_and(|p| std::env::split_paths(&p).any(|d| names.iter().any(|n| d.join(n).is_file())))
+}
+
 async fn run_claude(app: &tauri::AppHandle, prompt: String, tools: Option<&'static str>) -> Result<String, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -191,7 +198,7 @@ async fn run_claude(app: &tauri::AppHandle, prompt: String, tools: Option<&'stat
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![video_blur, mail_report, google::google_connect, google::google_status, google::google_disconnect])
+        .invoke_handler(tauri::generate_handler![video_blur, mail_report, claude_available, google::google_connect, google::google_status, google::google_disconnect])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
