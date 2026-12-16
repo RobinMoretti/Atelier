@@ -1,3 +1,4 @@
+mod gmail;
 mod google;
 
 use std::fs;
@@ -116,23 +117,69 @@ const MAIL_TOOLS: &str = "mcp__claude_ai_Gmail__search_threads mcp__claude_ai_Gm
 mcp__claude_ai_Google_Calendar__list_calendars mcp__claude_ai_Google_Calendar__list_events mcp__claude_ai_Google_Calendar__search_events mcp__claude_ai_Google_Calendar__get_event \
 mcp__claude_ai_Google_Calendar__create_event mcp__claude_ai_Google_Calendar__update_event";
 
+// Mode with Atelier's own Google connection: the AI gets the mails as text and answers JSON, with no tool at all.
+const MAIL_JSON_PROMPT: &str = "Tu assistes {WHO}. Nous sommes le {TODAY}. Réponds toujours en français. \
+Tu reçois en JSON les fils de mails reçus sur la période (« fils », avec leur id), les événements à venir de l'agenda (« agenda », avec leur id) et les tâches déjà ouvertes (« taches_ouvertes »). \
+N'utilise aucun outil et ne fais aucune action : réponds uniquement avec un objet JSON, sans texte autour, de la forme \
+{\"urgent\": [\"…\"], \"semaine\": [\"…\"], \"info\": [\"…\"], \"taches\": [{\"texte\": \"…\", \"prioritaire\": true, \"fil\": \"id du fil\"}], \
+\"brouillons\": [{\"fil\": \"id du fil\", \"texte\": \"corps de la réponse\"}], \
+\"agenda\": [{\"action\": \"creer\" ou \"modifier\", \"id\": \"id de l'événement si modifier\", \"titre\": \"…\", \"lieu\": \"…\", \"debut\": \"…\", \"fin\": \"…\", \"fil\": \"id du fil\"}]}. \
+Règles : ne retiens que les fils à caractère professionnel (collègues, direction, clients, partenaires, étudiants, institutions, documents de travail) ; ignore newsletters, promotions, spams et mails privés, sauf s'ils contiennent une échéance. \
+« urgent », « semaine », « info » : phrases courtes qui nomment l'expéditeur ; « urgent » = à traiter aujourd'hui ou bloquant. \
+« taches » : une par action à faire déduite des mails, sous la forme « tâche (de Prénom Nom, échéance) », avec l'id du fil d'origine ; « prioritaire » pour l'urgent ou le bloquant. \
+Ne recrée pas une tâche déjà ouverte, même reformulée : si un mail la fait avancer, la modifie ou la rend caduque, dis-le dans « info ». \
+« brouillons » : seulement pour les mails qui attendent une réponse ; réponse polie et concise, dans la langue du mail, sans objet ni formule d'en-tête technique. \
+« agenda » : rendez-vous, réunions, jurys et échéances datés trouvés dans les mails ; « creer » s'il manque à l'agenda, « modifier » (avec l'id de l'agenda) si la date, l'heure ou le lieu ont changé ; en cas de doute, ne mets rien. \
+Dates : « AAAA-MM-JJTHH:MM » en heure locale, ou « AAAA-MM-JJ » pour une journée entière (fin = lendemain). Listes vides si rien.";
+
+async fn mail_report_google(app: &tauri::AppHandle, since: Option<String>, notes: Option<String>, open: Vec<String>) -> Result<String, String> {
+    let me = google::google_status().unwrap_or_default();
+    let (threads, cal) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
+        let token = google::access_token()?;
+        let threads = gmail::fetch_threads(&token, &gmail::period_query(since.as_deref(), gmail::today()), &me)?;
+        Ok((threads, gmail::fetch_calendar(&token)?))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    if threads.is_empty() {
+        return Ok("## Pour info\n- Aucun nouveau mail sur la période.".into());
+    }
+    let mut prompt = MAIL_JSON_PROMPT.replace("{WHO}", &who(app)).replace("{TODAY}", &gmail::today_label());
+    if let Some(n) = notes.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        prompt += &format!("\n\nConsignes personnelles (prioritaires sur les règles ci-dessus) :\n{n}");
+    }
+    prompt += &format!("\n\nDonnées :\n{}", gmail::prompt_data(&threads, &cal, &open));
+    let plan = gmail::parse_plan(&run_claude(app, prompt, None).await?)?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> { Ok(gmail::apply(&google::access_token()?, &plan, &threads, &cal)) })
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn mail_report(app: tauri::AppHandle, since: Option<String>, notes: Option<String>, open: Option<Vec<String>>) -> Result<String, String> {
-    let since = match since.as_deref().filter(|d| !d.is_empty()) {
-        None => "depuis hier (depuis vendredi si on est lundi)".to_string(),
-        // date goes into the prompt: accept only YYYY-MM-DD
-        Some(d) if d.len() == 10 && d.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() }) => {
-            format!("depuis le {d} inclus (recherche Gmail after:{})", d.replace('-', "/"))
+    // date goes into a query or a prompt: accept only YYYY-MM-DD
+    let since = since.filter(|d| !d.is_empty());
+    if let Some(d) = &since {
+        if !(d.len() == 10 && d.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() })) {
+            return Err(format!("Date invalide : {d}"));
         }
-        Some(d) => return Err(format!("Date invalide : {d}")),
+    }
+    let open: Vec<String> = open.unwrap_or_default().into_iter().take(150).map(|t| t.trim().to_string()).collect();
+    if google::google_status().is_some() {
+        return mail_report_google(&app, since, notes, open).await;
+    }
+    // no Google account connected in Atelier: Claude Code reads Gmail through its own connectors
+    let since = match since.as_deref() {
+        None => "depuis hier (depuis vendredi si on est lundi)".to_string(),
+        Some(d) => format!("depuis le {d} inclus (recherche Gmail after:{})", d.replace('-', "/")),
     };
     let mut prompt = MAIL_PROMPT.replace("{WHO}", &who(&app)).replace("{SINCE}", &since);
     if let Some(n) = notes.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
         prompt += &format!("\n\nConsignes personnelles (prioritaires sur les règles ci-dessus) :\n{n}");
     }
     // open to-dos give Claude the context: no duplicate tasks, and news on existing ones
-    let open: Vec<String> = open.unwrap_or_default().into_iter().take(150).map(|t| format!("- {}", t.trim())).collect();
     if !open.is_empty() {
+        let open: Vec<String> = open.iter().map(|t| format!("- {t}")).collect();
         prompt += &format!("\n\nTâches déjà dans la todo (ne les recrée pas, même reformulées ; si un mail les fait avancer, les modifie ou les rend caduques, dis-le dans « Pour info ») :\n{}", open.join("\n"));
     }
     run_claude(&app, prompt, Some(MAIL_TOOLS)).await

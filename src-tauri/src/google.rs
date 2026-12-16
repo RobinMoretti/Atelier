@@ -91,8 +91,7 @@ fn cache(body: &serde_json::Value) -> Result<String, String> {
     Ok(token)
 }
 
-// Valid access token, refreshed from the keychain when needed. Used by the Gmail / Calendar tools (issue #5).
-#[allow(dead_code)]
+// Valid access token, refreshed from the keychain when needed.
 pub fn access_token() -> Result<String, String> {
     if let Some((t, until)) = TOKEN.lock().unwrap().as_ref() {
         if Instant::now() < *until {
