@@ -49,6 +49,15 @@ npm test            # tests
 
 Pas d'étape de build pour l'interface : `src/` est servi tel quel.
 
+La connexion Google a besoin de l'identifiant OAuth du projet Google Cloud « Atelier », fourni au build (jamais dans le code) :
+
+```sh
+export ATELIER_GOOGLE_CLIENT_ID="…apps.googleusercontent.com"
+export ATELIER_GOOGLE_CLIENT_SECRET="…"
+```
+
+Pour les releases, les mêmes valeurs sont des secrets du repo GitHub (*Settings → Secrets and variables → Actions*). Sans elles, l'app fonctionne mais le bouton « Connecter Google » affiche que la connexion n'est pas configurée.
+
 ## Publier une nouvelle version
 
 1. Monter la version dans `src-tauri/tauri.conf.json` (ex. `0.2.0`), committer, pousser.

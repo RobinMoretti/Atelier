@@ -1,3 +1,5 @@
+mod google;
+
 use std::fs;
 use tauri::Manager;
 
@@ -189,7 +191,7 @@ async fn run_claude(app: &tauri::AppHandle, prompt: String, tools: Option<&'stat
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![video_blur, mail_report])
+        .invoke_handler(tauri::generate_handler![video_blur, mail_report, google::google_connect, google::google_status, google::google_disconnect])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

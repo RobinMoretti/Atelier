@@ -233,6 +233,32 @@ export function toggleTask(md, i) {
   return md.split("\n").map((l) => (TASK.test(l) && n++ === i ? l.replace(TASK, (_, p, c) => `${p}[${c === " " ? "x" : " "}] `) : l)).join("\n");
 }
 
+// Google account connected by the app itself (OAuth in the browser, token in the OS keychain). The mail analysis switches to it with issue #5.
+export function initGoogle() {
+  const { invoke } = window.__TAURI__.core;
+  const show = (email) => {
+    $("#google-status").textContent = email || "non connecté";
+    $("#google-connect").hidden = !!email;
+    $("#google-disconnect").hidden = !email;
+  };
+  $("#google-connect").onclick = async () => {
+    $("#google-connect").disabled = true;
+    $("#google-status").textContent = "Termine la connexion dans ton navigateur…";
+    try {
+      show(await invoke("google_connect"));
+    } catch (e) {
+      $("#google-status").textContent = `Erreur : ${e}`;
+    } finally {
+      $("#google-connect").disabled = false;
+    }
+  };
+  $("#google-disconnect").onclick = async () => {
+    await invoke("google_disconnect");
+    show(null);
+  };
+  invoke("google_status").then(show);
+}
+
 // shortcut: reports live in the webview's localStorage like the posts, keep the last 60; move to a file if they must be backed up
 export function initMail(todo) {
   const { invoke } = window.__TAURI__.core;
