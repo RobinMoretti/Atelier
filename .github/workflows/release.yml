@@ -38,6 +38,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ATELIER_GOOGLE_CLIENT_ID: ${{ secrets.ATELIER_GOOGLE_CLIENT_ID }}
           ATELIER_GOOGLE_CLIENT_SECRET: ${{ secrets.ATELIER_GOOGLE_CLIENT_SECRET }}
+          # macOS: sign with the Developer ID and notarize (tauri-action imports the .p12 into a temporary keychain)
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tagName: v__VERSION__
           releaseName: Atelier v__VERSION__

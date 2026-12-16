@@ -1,4 +1,4 @@
-// Google sign-in for a desktop app: PKCE + loopback redirect, one refresh token per account in the OS keychain.
+// Google sign-in for a desktop app: PKCE + loopback redirect, refresh tokens kept in the OS keychain.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Write};
@@ -94,30 +94,74 @@ fn cache(email: &str, body: &serde_json::Value) -> Result<String, String> {
     Ok(token)
 }
 
-fn save_accounts(list: &[String]) -> Result<(), String> {
-    entry("accounts")?.set_password(&serde_json::to_string(list).unwrap_or_default()).map_err(|e| format!("Trousseau : {e}"))
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize, PartialEq, Debug)]
+pub(crate) struct Account {
+    email: String,
+    refresh_token: String,
 }
 
-// Connected account emails. Moves the single-account entries of the first version to the per-account layout.
-#[tauri::command]
-pub fn google_accounts() -> Vec<String> {
-    let mut list: Vec<String> = entry("accounts").ok().and_then(|e| e.get_password().ok()).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
-    if let (Ok(old), Ok(email)) = (entry("refresh_token").and_then(|e| e.get_password().map_err(|e| e.to_string())), entry("email").and_then(|e| e.get_password().map_err(|e| e.to_string()))) {
-        if entry(&format!("refresh_token:{email}")).and_then(|e| e.set_password(&old).map_err(|e| e.to_string())).is_ok() {
-            if !list.contains(&email) {
-                list.push(email);
-            }
-            if save_accounts(&list).is_ok() {
-                for name in ["refresh_token", "email"] {
-                    let _ = entry(name).map(|e| e.delete_credential());
-                }
-            }
+// Every connected account lives in ONE keychain item, read once per launch and then kept in memory:
+// macOS asks at most once (and never after "Toujours autoriser", as long as the app's signature stays the same).
+static STORE: Mutex<Option<Vec<Account>>> = Mutex::new(None);
+
+fn store() -> Vec<Account> {
+    if let Some(s) = STORE.lock().unwrap().clone() {
+        return s;
+    }
+    let s = load_store();
+    *STORE.lock().unwrap() = Some(s.clone());
+    s
+}
+
+fn write_store(accounts: &[Account]) -> Result<(), String> {
+    entry("store")?.set_password(&serde_json::to_string(accounts).unwrap_or_default()).map_err(|e| format!("Trousseau : {e}"))
+}
+
+fn save_store(accounts: Vec<Account>) -> Result<(), String> {
+    write_store(&accounts)?;
+    *STORE.lock().unwrap() = Some(accounts);
+    Ok(())
+}
+
+// Accounts saved by earlier versions: "accounts" + "refresh_token:<email>", or a single "refresh_token" + "email".
+pub(crate) fn legacy_accounts(read: impl Fn(&str) -> Option<String>) -> Vec<Account> {
+    let mut out: Vec<Account> = read("accounts")
+        .and_then(|j| serde_json::from_str::<Vec<String>>(&j).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|email| read(&format!("refresh_token:{email}")).map(|refresh_token| Account { email, refresh_token }))
+        .collect();
+    if let (Some(refresh_token), Some(email)) = (read("refresh_token"), read("email")) {
+        if !out.iter().any(|a| a.email == email) {
+            out.push(Account { email, refresh_token });
         }
     }
-    list
+    out
 }
 
-// Valid access token for one connected account, refreshed from the keychain when needed.
+fn load_store() -> Vec<Account> {
+    let read = |name: &str| entry(name).ok().and_then(|e| e.get_password().ok());
+    if let Some(s) = read("store").and_then(|j| serde_json::from_str(&j).ok()) {
+        return s;
+    }
+    let old = legacy_accounts(read);
+    // move to the single item, then drop the old ones (only once the new one is safely written)
+    if !old.is_empty() && write_store(&old).is_ok() {
+        let names = old.iter().map(|a| format!("refresh_token:{}", a.email)).chain(["accounts", "refresh_token", "email"].map(String::from));
+        for name in names {
+            let _ = entry(&name).map(|e| e.delete_credential());
+        }
+    }
+    old
+}
+
+// Connected account emails.
+#[tauri::command]
+pub fn google_accounts() -> Vec<String> {
+    store().into_iter().map(|a| a.email).collect()
+}
+
+// Valid access token for one connected account, refreshed from the stored refresh token when needed.
 pub fn access_token(email: &str) -> Result<String, String> {
     if let Some((_, t, until)) = TOKENS.lock().unwrap().iter().find(|(e, _, _)| e == email) {
         if Instant::now() < *until {
@@ -125,23 +169,21 @@ pub fn access_token(email: &str) -> Result<String, String> {
         }
     }
     let (id, secret) = client()?;
-    let refresh = entry(&format!("refresh_token:{email}"))?.get_password().map_err(|_| format!("Compte Google {email} non connecté : connecte-le dans les réglages."))?;
+    let refresh = store().into_iter().find(|a| a.email == email).map(|a| a.refresh_token).ok_or(format!("Compte Google {email} non connecté : connecte-le dans les réglages."))?;
     match token_request(&[("client_id", id), ("client_secret", secret), ("refresh_token", &refresh), ("grant_type", "refresh_token")]) {
         Ok(body) => cache(email, &body),
         // revoked or expired consent: forget it so the UI offers to reconnect
         Err(e) if e == "invalid_grant" => {
-            forget(email);
+            let _ = forget(email);
             Err(format!("Accès Google expiré ou retiré pour {email} : reconnecte ce compte."))
         }
         Err(e) => Err(e),
     }
 }
 
-fn forget(email: &str) {
-    let _ = entry(&format!("refresh_token:{email}")).map(|e| e.delete_credential());
-    let list: Vec<String> = google_accounts().into_iter().filter(|e| e != email).collect();
-    let _ = save_accounts(&list);
+fn forget(email: &str) -> Result<(), String> {
     TOKENS.lock().unwrap().retain(|(e, _, _)| e != email);
+    save_store(store().into_iter().filter(|a| a.email != email).collect())
 }
 
 fn wait_for_redirect(listener: &TcpListener) -> Result<String, String> {
@@ -217,13 +259,10 @@ pub async fn google_connect(app: tauri::AppHandle) -> Result<String, String> {
             .into_json()
             .map_err(|e| e.to_string())?;
         let email = profile["emailAddress"].as_str().ok_or("Gmail n'a pas renvoyé l'adresse du compte.")?.to_string();
-        entry(&format!("refresh_token:{email}"))?.set_password(refresh).map_err(|e| format!("Trousseau : {e}"))?;
+        let mut accounts: Vec<Account> = store().into_iter().filter(|a| a.email != email).collect();
+        accounts.push(Account { email: email.clone(), refresh_token: refresh.to_string() });
+        save_store(accounts)?;
         cache(&email, &body)?;
-        let mut list = google_accounts();
-        if !list.contains(&email) {
-            list.push(email.clone());
-            save_accounts(&list)?;
-        }
         Ok(email)
     })
     .await
@@ -234,18 +273,33 @@ pub async fn google_connect(app: tauri::AppHandle) -> Result<String, String> {
 pub async fn google_disconnect(email: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         // best effort: revoke at Google, then always forget locally
-        if let Ok(refresh) = entry(&format!("refresh_token:{email}")).and_then(|e| e.get_password().map_err(|e| e.to_string())) {
-            let _ = ureq::post("https://oauth2.googleapis.com/revoke").send_form(&[("token", &refresh)]);
+        if let Some(a) = store().into_iter().find(|a| a.email == email) {
+            let _ = ureq::post("https://oauth2.googleapis.com/revoke").send_form(&[("token", &a.refresh_token)]);
         }
-        forget(&email);
+        forget(&email)
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{query_param, url_encode};
+    use super::{legacy_accounts, query_param, url_encode, Account};
+
+    #[test]
+    fn legacy_layouts() {
+        let kc = |k: &str| match k {
+            "accounts" => Some(r#"["a@x.fr","b@x.fr"]"#.to_string()),
+            "refresh_token:a@x.fr" => Some("ta".to_string()),
+            // b@x.fr lost its token: skipped
+            "refresh_token" => Some("tc".to_string()),
+            "email" => Some("c@x.fr".to_string()),
+            _ => None,
+        };
+        let acc = |e: &str, t: &str| Account { email: e.into(), refresh_token: t.into() };
+        assert_eq!(legacy_accounts(kc), vec![acc("a@x.fr", "ta"), acc("c@x.fr", "tc")]);
+        assert!(legacy_accounts(|_| None).is_empty());
+    }
 
     #[test]
     fn redirect_params() {
