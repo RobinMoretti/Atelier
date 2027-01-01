@@ -124,3 +124,8 @@ button.accent { background: var(--accent); color: var(--on-accent); }
 .brique-head:hover .grip, .brique .grip:focus-visible { visibility: visible; }
 .brique.dragging { background: var(--key); border-radius: var(--radius); }
 button.confirm { background: var(--accent); color: var(--on-accent); }
+
+.ai-form { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.ai-form label { display: grid; gap: 4px; margin-bottom: 10px; }
+.ai-form input { min-width: 0; }
+.ai-active, .ai-consent { overflow-wrap: anywhere; }

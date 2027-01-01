@@ -38,6 +38,57 @@ async function connectGoogle(button, status) {
   }
 }
 
+const chatKey = "atelier.chat.server";
+
+export function chatServer() {
+  return JSON.parse(localStorage.getItem(chatKey) || "null");
+}
+
+function initChatSettings($) {
+  const base = $(".ai-base"), model = $(".ai-model"), key = $(".ai-key");
+  const form = $(".ai-form"), result = $(".ai-result"), forget = $(".ai-forget");
+  function render() {
+    const server = chatServer();
+    $(".ai-active").textContent = server ? `Actif : ${server.base} · ${server.model}` : "Actif : Claude Code";
+    base.value = server?.base || "https://api.openai.com/v1";
+    model.value = server?.model || "";
+    key.value = "";
+    forget.hidden = !server;
+  }
+  base.oninput = () => { key.value = ""; };
+  $(".ai-save").onclick = async () => {
+    form.disabled = true;
+    result.textContent = "Vérification du catalogue…";
+    try {
+      const server = await invoke("save_chat_server", {
+        server: { base: base.value, model: model.value }, key: key.value,
+      });
+      localStorage.setItem(chatKey, JSON.stringify({ base: server.base, model: server.model }));
+      render();
+      result.textContent = "Modèle trouvé et sélectionné. Aucune analyse lancée.";
+    } catch (e) {
+      result.textContent = String(e);
+    } finally {
+      key.value = "";
+      form.disabled = false;
+    }
+  };
+  confirmClick(forget, "Effacer la clé et revenir à Claude Code ?", async () => {
+    form.disabled = true;
+    try {
+      await invoke("forget_chat_server");
+      localStorage.removeItem(chatKey);
+      result.textContent = "Clé effacée.";
+      render();
+    } catch (e) {
+      result.textContent = String(e);
+    } finally {
+      form.disabled = false;
+    }
+  });
+  render();
+}
+
 // Réglages généraux: connected Google accounts (and which briques use them), AI status.
 export async function initSettingsView(root, app) {
   const $ = (s) => root.querySelector(s);
@@ -69,6 +120,7 @@ export async function initSettingsView(root, app) {
     if (!accounts.length) $(".accounts").innerHTML = '<li class="hint">Aucun compte connecté.</li>';
   };
   $(".connect").onclick = async () => (await connectGoogle($(".connect"), $(".connect-status"))) && render();
+  initChatSettings($);
   $(".claude-help").onclick = openExternal;
   const ok = await app.claude(true);
   $(".claude-status").textContent = ok ? "installé" : "introuvable";
@@ -114,6 +166,8 @@ export async function initBriqueSettings(root, brique, app) {
     app.save();
     fill();
   };
-  $(".claude-status").textContent = (await app.claude()) ? "installé" : "introuvable : installe Claude Code (Réglages généraux)";
+  const server = chatServer();
+  $(".claude-status").textContent = server ? `${server.base} · ${server.model}`
+    : (await app.claude()) ? "Claude Code" : "Configure une API ou installe Claude Code (Réglages généraux)";
   fill();
 }

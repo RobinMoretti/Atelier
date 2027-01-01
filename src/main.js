@@ -1,7 +1,7 @@
 import { initPaletteView } from "./palette.js";
 import { initVideoView } from "./video.js";
 import { initMailView, initTodoView, todoKey, reportsKey } from "./mail.js";
-import { initSettingsView, initBriqueSettings } from "./settings.js";
+import { chatServer, initSettingsView, initBriqueSettings } from "./settings.js";
 
 const { invoke } = window.__TAURI__.core;
 const $ = (s) => document.querySelector(s);
@@ -197,7 +197,10 @@ async function show(next) {
   if (state.view === "palette") initPaletteView(root);
   if (state.view === "video") initVideoView(root);
   if (state.view === "todo") initTodoView(root, b);
-  if (state.view === "mail") initMailView(root, b, { claudeOk: await app.claude() });
+  if (state.view === "mail") {
+    const server = chatServer();
+    initMailView(root, b, { server, claudeOk: !server && await app.claude() });
+  }
 }
 
 $("#nav-add").onclick = () => show({ page: "catalogue" });
