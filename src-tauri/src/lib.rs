@@ -1,3 +1,4 @@
+mod ai;
 mod gmail;
 mod google;
 
@@ -117,7 +118,7 @@ Ne recrée pas une tâche déjà ouverte, même reformulée : si un mail la fait
 « agenda » : rendez-vous, réunions, jurys et échéances datés trouvés dans les mails ; « creer » s'il manque à l'agenda, « modifier » (avec l'id de l'agenda) si la date, l'heure ou le lieu ont changé ; en cas de doute, ne mets rien. \
 Dates : « AAAA-MM-JJTHH:MM » en heure locale, ou « AAAA-MM-JJ » pour une journée entière (fin = lendemain). Listes vides si rien.";
 
-async fn mail_report_google(app: &tauri::AppHandle, account: String, since: Option<String>, notes: Option<String>, open: Vec<String>) -> Result<String, String> {
+async fn mail_report_google(app: &tauri::AppHandle, account: String, since: Option<String>, notes: Option<String>, open: Vec<String>, server: Option<ai::Server>) -> Result<String, String> {
     let me = account.clone();
     let (threads, cal) = tauri::async_runtime::spawn_blocking(move || -> Result<_, String> {
         let token = google::access_token(&me)?;
@@ -134,14 +135,14 @@ async fn mail_report_google(app: &tauri::AppHandle, account: String, since: Opti
         prompt += &format!("\n\nConsignes personnelles (prioritaires sur les règles ci-dessus) :\n{n}");
     }
     prompt += &format!("\n\nDonnées :\n{}", gmail::prompt_data(&threads, &cal, &open));
-    let plan = gmail::parse_plan(&run_claude(app, prompt, None).await?)?;
+    let plan = gmail::parse_plan(&ai::report(app, server, prompt).await?)?;
     tauri::async_runtime::spawn_blocking(move || -> Result<String, String> { Ok(gmail::apply(&google::access_token(&account)?, &plan, &threads, &cal)) })
         .await
         .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn mail_report(app: tauri::AppHandle, account: String, since: Option<String>, notes: Option<String>, open: Option<Vec<String>>) -> Result<String, String> {
+async fn mail_report(app: tauri::AppHandle, account: String, since: Option<String>, notes: Option<String>, open: Option<Vec<String>>, server: Option<ai::Server>) -> Result<String, String> {
     if account.is_empty() {
         return Err("Aucun compte Gmail choisi pour cette brique : ouvre ses réglages.".into());
     }
@@ -153,7 +154,7 @@ async fn mail_report(app: tauri::AppHandle, account: String, since: Option<Strin
         }
     }
     let open: Vec<String> = open.unwrap_or_default().into_iter().take(150).map(|t| t.trim().to_string()).collect();
-    mail_report_google(&app, account, since, notes, open).await
+    mail_report_google(&app, account, since, notes, open, server).await
 }
 
 // True when a `claude` executable sits on the PATH the app uses (nothing is launched).
@@ -216,7 +217,7 @@ async fn run_claude(app: &tauri::AppHandle, prompt: String, tools: Option<&'stat
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![video_blur, mail_report, claude_available, google::google_connect, google::google_accounts, google::google_disconnect])
+        .invoke_handler(tauri::generate_handler![video_blur, mail_report, ai::save_chat_server, ai::forget_chat_server, claude_available, google::google_connect, google::google_accounts, google::google_disconnect])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

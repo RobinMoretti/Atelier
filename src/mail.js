@@ -264,7 +264,7 @@ export function toggleTask(md, i) {
 }
 
 // shortcut: reports live in the webview's localStorage, keep the last 60; move to a file if they must be backed up
-export function initMailView(root, brique, { claudeOk }) {
+export function initMailView(root, brique, { claudeOk, server = null }) {
   const { invoke } = window.__TAURI__.core;
   const $ = (s) => root.querySelector(s);
   const key = reportsKey(brique.id);
@@ -284,12 +284,19 @@ export function initMailView(root, brique, { claudeOk }) {
   // what is missing before this brique can run, said where it is used
   const need = !brique.account
     ? "Pour utiliser cette brique, choisis le compte Gmail à analyser dans ses réglages."
-    : !claudeOk
-      ? "Pour utiliser cette brique, il faut Claude Code installé sur cet ordinateur (voir ses réglages)."
+    : !server && !claudeOk
+      ? "Configure une API de chat ou installe Claude Code dans les réglages généraux."
       : "";
   $(".need").hidden = !need;
   $(".need-text").textContent = need;
-  $(".run").disabled = !!need;
+  const consent = $(".ai-consent input");
+  const allowed = () => !need && (!server || consent.checked);
+  if (server && !need) {
+    $(".ai-consent").hidden = false;
+    $(".ai-consent span").textContent = `J’accepte l’envoi des mails, de l’agenda, des tâches, du profil et des consignes à ${server.base} (modèle ${server.model}) pour cette analyse potentiellement payante.`;
+    consent.onchange = () => { $(".run").disabled = !allowed(); };
+  }
+  $(".run").disabled = !allowed();
   $(".account-hint").textContent = brique.account
     ? `Analyse les mails de ${brique.account} : rapport, brouillons de réponse (jamais envoyés), agenda (ajouts et corrections, jamais de suppression ni d'invité) et tâches vers la todo. Sans date : depuis hier (vendredi le lundi). Compte 1 à 3 minutes.`
     : "";
@@ -325,11 +332,13 @@ export function initMailView(root, brique, { claudeOk }) {
   const sinceLast = () => reports[0] && ($(".since").value = new Date(reports[0].date).toLocaleDateString("sv-SE"));
   $(".history").onchange = (e) => render(+e.target.value);
   $(".run").onclick = async () => {
+    if (!allowed()) return;
     $(".run").disabled = true;
-    $(".status").textContent = "Atelier lit tes mails, Claude les analyse…";
+    consent.disabled = true;
+    $(".status").textContent = "Analyse des mails en cours…";
     try {
       const since = $(".since").value || null;
-      const text = await invoke("mail_report", { account: brique.account, since, notes: brique.notes || "", open: openTodos(brique.id) });
+      const text = await invoke("mail_report", { server, account: brique.account, since, notes: brique.notes || "", open: openTodos(brique.id) });
       // re-read: another view may have changed the list meanwhile
       reports = load(key, []);
       const report = { date: Date.now(), since, text };
@@ -342,7 +351,9 @@ export function initMailView(root, brique, { claudeOk }) {
     } catch (e) {
       $(".status").textContent = `Erreur : ${e}`;
     } finally {
-      $(".run").disabled = false;
+      consent.checked = false;
+      consent.disabled = false;
+      $(".run").disabled = !allowed();
     }
   };
   render(0);

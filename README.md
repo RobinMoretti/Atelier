@@ -10,7 +10,7 @@ Le menu de gauche est vide au départ : **+ Ajouter** ouvre le catalogue des bri
 
 | Brique | Ce qu'elle fait | Il faut |
 |---|---|---|
-| **Mails + Todo** | Analyse les mails d'un compte Gmail avec l'IA : rapport trié, brouillons de réponse (jamais envoyés), ajout et correction d'événements d'agenda (jamais de suppression ni d'invité), todo reliée aux mails (✉ ouvre le mail d'origine). Une brique par boîte mail (Pro, Perso…). | Un compte Google connecté, [Claude Code](https://docs.claude.com/en/docs/claude-code) installé avec un abonnement Claude |
+| **Mails + Todo** | Analyse les mails d'un compte Gmail avec l'IA : rapport trié, brouillons de réponse (jamais envoyés), ajout et correction d'événements d'agenda (jamais de suppression ni d'invité), todo reliée aux mails (✉ ouvre le mail d'origine). Une brique par boîte mail (Pro, Perso…). | Un compte Google connecté, [Claude Code](https://docs.claude.com/en/docs/claude-code) installé avec un abonnement Claude ou une clé API de chat compatible OpenAI |
 | **Palette** | Extrait la palette de couleurs d'une image, export .gpl (Godot, Aseprite, Krita, GIMP) ou hex (Lospec). | Rien |
 | **Floutage vidéo** | Floute les visages d'une vidéo, son conservé (`nom_flou.mp4` à côté de l'original). | [uv](https://docs.astral.sh/uv/) et [ffmpeg](https://ffmpeg.org/) |
 
@@ -33,6 +33,14 @@ Dans les réglages d'une brique Mails + Todo (« + Connecter un autre compte »)
 - Accepte les accès demandés (lecture des mails, brouillons, événements d'agenda).
 
 L'accès est rangé dans le trousseau sécurisé de ton système. « Déconnecter » (dans ⚙ Réglages) le retire aussi chez Google.
+
+### Choisir le fournisseur pour les rapports
+
+Claude Code reste le choix par défaut. Dans **Réglages → IA**, indique une adresse de base HTTPS (par exemple `https://api.openai.com/v1`), un identifiant de modèle de chat et sa clé. **Tester et activer** consulte `/models` sans envoyer de mail. Le modèle doit y figurer. Ce test ne garantit pas que ton compte peut lancer une génération.
+
+Le choix s’applique à toutes les boîtes. Avant chaque rapport par API, vérifie la destination et confirme le partage des données. Le fournisseur reçoit le contenu des fils, le calendrier, les tâches ouvertes, ton profil et les consignes. Il peut facturer chaque analyse. Une erreur interrompt le rapport sans renvoi à un autre service.
+
+La clé est rangée dans le trousseau du système. L’adresse et le modèle sont aussi mémorisés dans les réglages locaux. Ne mets aucun secret dans l’adresse. Pour effacer la clé et retrouver le mode précédent, choisis **Revenir à Claude Code** et confirme.
 
 ### Où sont mes données ?
 

@@ -69,6 +69,7 @@
         <button type="button" data-settings>Ouvrir les réglages</button>
       </div>
       <p class="hint account-hint"></p>
+      <label class="ai-consent" hidden><input type="checkbox"> <span></span></label>
       <div class="row">
         <label>Depuis le <input class="since" type="date" /></label>
         <button type="button" class="run">Analyser mes mails</button>
@@ -112,7 +113,7 @@
         </div>
         <h2>IA</h2>
         <p class="hint">Reçoit le texte des mails et propose rapport, tâches, brouillons et changements d'agenda. Elle n'a accès à rien d'autre.</p>
-        <div class="row"><span>Claude Code (abonnement)</span><span class="claude-status" role="status"></span></div>
+        <div class="row"><span>Fournisseur actif</span><span class="claude-status" role="status"></span></div>
         <h2>Consignes pour l'IA</h2>
         <p class="hint">Une consigne par ligne, prioritaire sur les règles par défaut.</p>
         <textarea class="notes" rows="5" placeholder="Ex. : Ignore tout ce qui concerne la cantine."></textarea>
@@ -138,7 +139,19 @@
         <span class="claude-status" role="status">…</span>
         <a href="https://docs.claude.com/en/docs/claude-code" class="claude-help" hidden>Installer Claude Code</a>
       </div>
-      <p class="hint">Bientôt : clé API Claude ou OpenAI.</p>
+      <p class="ai-active"></p>
+      <p class="hint">Pour toutes les boîtes, tu peux remplacer Claude Code par une API de chat compatible OpenAI. La clé reste dans le trousseau. Le test consulte uniquement le catalogue des modèles.</p>
+      <fieldset class="ai-form">
+        <legend>Configurer une API de chat</legend>
+        <label>Adresse de base HTTPS <input class="ai-base" type="url" spellcheck="false" placeholder="https://api.openai.com/v1"></label>
+        <label>Identifiant du modèle <input class="ai-model" spellcheck="false"></label>
+        <label>Clé API <input class="ai-key" type="password" autocomplete="off"></label>
+        <div class="row">
+          <button type="button" class="ai-save">Tester et activer</button>
+          <button type="button" class="ai-forget" hidden>Revenir à Claude Code et effacer la clé</button>
+        </div>
+      </fieldset>
+      <p class="ai-result hint" role="status"></p>
       <h2>Apparence</h2>
       <p class="hint">Bientôt : couleur d'accent, thème clair ou sombre.</p>
     </template>
